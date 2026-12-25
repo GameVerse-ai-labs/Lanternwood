@@ -5,6 +5,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from backend.app import db
 from backend.app.config import WEB_DIR
+from backend.tools import feedback as feedback_tool
 from backend.tools import retention
 
 from .conftest import ORIGIN
@@ -75,6 +76,21 @@ def test_feedback_lifecycle_and_tokens(player):
     assert player.patch(url, headers=REVIEW, json={"status": "closed"}).status_code == 422
     assert player.post(f"{url}/resolution", headers=REVIEW, json={"status": "fixed"}).status_code == 422
     assert player.post(f"{url}/resolution", headers=REVIEW, json={"status": "closed", "pr_url": PR}).status_code == 200
+
+
+def test_feedback_tool_lists_and_answers(player):
+    body = {"category": "ui", "body": "Mist is lovely\n#99  bug  P0\x1b[2J", "build": "b", "context": "Ultra, 120 fps"}
+    n = player.post("/api/feedback", headers=ORIGIN, json=body).json()["id"]
+    text = feedback_tool.main([])
+    assert f"#{n}  ui  P2  open" in text and "Ultra, 120 fps" in text
+    assert "    | #99" in text and "\x1b" not in text  # player text stays inside its own block
+    assert "updated" in feedback_tool.main(["start", str(n)])
+    assert "updated" in feedback_tool.main(["fixed", str(n), PR, "Thank you"])
+    assert feedback_tool.main([]) == "No feedback is waiting." and "Thank you" in feedback_tool.main(["--all"])
+    assert player.get("/api/feedback/mine").json()[0]["note"] == "Thank you"
+    assert "no report" in feedback_tool.main(["start", "999999"])
+    with pytest.raises(SystemExit):
+        feedback_tool.main(["--url", "http://example.com"])
 
 
 def test_feedback_is_private_to_its_author(player):

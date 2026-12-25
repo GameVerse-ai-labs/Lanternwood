@@ -16,6 +16,7 @@
 Guest sessions last 90 days. Sessions are stored as hashes, and names come from a fixed list. Players without a live session and
 old closed reports are removed by `python -m backend.tools.retention` (add `--dry-run` to preview); schedule it daily.
 `DELETE /api/me` erases a player and their reports; the menu does not offer this yet.
+Feedback stores the player's words plus the build, graphics setting, frame rate, graphics card and position in the forest; the form says so.
 Past dawns keep the generated names of the players present.
 
 ## Assets

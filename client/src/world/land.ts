@@ -1,8 +1,7 @@
 /** Terrain mesh, lake, grass and sky. */
 import * as THREE from 'three';
 import { LAYOUT } from '../layout.ts';
-import { GLSL, U } from './env.ts';
-import { patch } from './env.ts';
+import { GLSL, SH, SHADOW_GLSL, U, patch } from './env.ts';
 import { fbm, height, inClearing, noise, smooth, trail, clamp } from './ground.ts';
 
 const SIZE = 440, SEG = 320, MAP = SEG + 1;
@@ -29,6 +28,8 @@ export function buildLand() {
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setIndex(idx); geo.computeVertexNormals();
   const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), {
+    relief: 'return vfbm(q.xz*3.1)*.11+vnoise(q.xz*13.)*.018+smoothstep(.62,.9,vnoise(q.xz*6.3+4.))*.03;',
+    rough: 'float wet=smoothstep(.0,.05,vColor.r-vColor.g)*smoothstep(.46,.66,vfbm(vW.xz*.55+7.));roughnessFactor=mix(roughnessFactor,.24,wet*uFine);diffuseColor.rgb*=1.-.45*wet*uFine;',
     frag: `float n1=vfbm(vW.xz*1.7),n2=vnoise(vW.xz*9.),n3=vnoise(vW.xz*31.);
       diffuseColor.rgb*=.55+.6*n1+.25*n2*n3;
       float leaf=smoothstep(.74,.8,vnoise(vW.xz*5.+n1*3.))*smoothstep(.45,.6,vnoise(vW.xz*.35));
@@ -39,18 +40,18 @@ export function buildLand() {
   const map = new THREE.DataTexture(data, MAP, MAP, THREE.RGBAFormat, THREE.HalfFloatType);
   map.magFilter = map.minFilter = THREE.LinearFilter; map.needsUpdate = true;
   const water = buildWater(map);
-  group.add(water, buildSky());
-  return { group, map };
+  const sky = buildSky(); group.add(water, sky);
+  return { group, map, water, sky };
 }
 
-const MAPFN = `uniform sampler2D uMap; vec4 land(vec2 p){return texture2D(uMap,(p/${SIZE.toFixed(1)}+.5)*${(SEG / MAP).toFixed(6)}+${(0.5 / MAP).toFixed(6)});}`;
+export const MAPFN = `uniform sampler2D uMap; vec4 land(vec2 p){return textureLod(uMap,(p/${SIZE.toFixed(1)}+.5)*${(SEG / MAP).toFixed(6)}+${(0.5 / MAP).toFixed(6)},0.);}`;
 
 function buildWater(map: THREE.Texture) {
   const { lake } = LAYOUT;
   const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { ...U, uMap: { value: map } },
+    transparent: true, depthWrite: false, uniforms: { ...U, uMap: { value: map }, uMirror: { value: null }, uMirrorM: { value: new THREE.Matrix4() }, uMirrorOn: { value: 0 } },
     vertexShader: `varying vec3 vP;void main(){vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
-    fragmentShader: `${GLSL}${MAPFN} varying vec3 vP;
+    fragmentShader: `${GLSL}${MAPFN} varying vec3 vP; uniform sampler2D uMirror; uniform mat4 uMirrorM; uniform float uMirrorOn;
       float wave(vec2 p){return vfbm(p*.55+uTime*vec2(.09,.06))+.45*vfbm(p*1.7-uTime*vec2(.13,-.10));}
       void main(){
         float depth=-land(vP.xz).r; float e=.12; float w0=wave(vP.xz);
@@ -60,6 +61,8 @@ function buildWater(map: THREE.Texture) {
         vec3 sky=mix(uFog*1.5,mix(vec3(.012,.03,.075),vec3(.30,.42,.62),uDawn),pow(up,.55));
         float edge=smoothstep(.12,.34,up+.08*vnoise(vec2(atan(r.x,r.z)*26.,1.)));
         sky*=mix(.28,1.,edge);
+        if(uMirrorOn>.5){vec4 q=uMirrorM*vec4(vP,1.);vec2 s=q.xy/q.w+n.xz*vec2(.10,.22)*smoothstep(0.,.6,depth);
+          sky=(texture2D(uMirror,s).rgb*2.+texture2D(uMirror,s+vec2(0,.006)).rgb+texture2D(uMirror,s-vec2(0,.006)).rgb)*.25;fr=clamp(fr*1.25+.10,0.,1.);}
         vec3 c=mix(mix(vec3(.01,.045,.055),vec3(.04,.13,.12),uDawn),sky,fr);
         c+=uSun*pow(max(dot(r,uSunDir),0.),260.)*3.;
         c+=lanterns(vP)*vec3(.10)+lanterns(vP+vec3(r.x,0.,r.z)*3.)*.10;
@@ -105,40 +108,41 @@ function buildSky() {
 }
 
 export function buildGrass(map: THREE.Texture, count: number) {
-  const P = 58, g = new THREE.InstancedBufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, -0.72, 0.45, 0, 0.72, 0.45, 0, 0, 1, 0]), 3));
-  g.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4]);
+  const uP = { value: 58 }, g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, -0.9, 0.3, 0, 0.9, 0.3, 0, -0.62, 0.62, 0, 0.62, 0.62, 0, 0, 1, 0]), 3));
+  g.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]);
   const a = new Float32Array(count * 4);
   for (let i = 0; i < a.length; i++) a[i] = Math.random();
   g.setAttribute('aR', new THREE.InstancedBufferAttribute(a, 4)); g.instanceCount = count;
   const uCenter = { value: new THREE.Vector3() }, uBody = { value: new THREE.Vector3() };
   const m = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: { ...U, uMap: { value: map }, uCenter, uBody },
-    vertexShader: `${GLSL}${MAPFN} attribute vec4 aR; uniform vec3 uCenter,uBody; varying vec3 vP; varying float vT,vK,vF;
+    side: THREE.DoubleSide, uniforms: { ...U, ...SH, uMap: { value: map }, uCenter, uBody, uP },
+    vertexShader: `${GLSL}${SHADOW_GLSL}${MAPFN} attribute vec4 aR; uniform vec3 uCenter,uBody; uniform float uP; varying vec3 vP; varying float vT,vK,vF,vS,vX;
       void main(){
-        vec2 p=uCenter.xz+mod(aR.xy*${P}.-uCenter.xz+${P / 2}.,${P}.)-${P / 2}.;
-        vec4 L=land(p); float d=distance(p,uCenter.xz); float keep=step(aR.z*.95,L.g)*smoothstep(${P / 2}.,${P / 2 - 11}.,d);
-        float clump=vnoise(p*.45); vF=step(.982,aR.w)*step(.4,clump);
-        float H=(.22+.62*aR.z*clump+.16*aR.w)*keep*(1.+vF*.35); float t=position.y;
+        vec2 p=uCenter.xz+mod(aR.xy*uP-uCenter.xz+uP*.5,uP)-uP*.5;
+        vec4 L=land(p); float d=distance(p,uCenter.xz); float keep=step(aR.z*.95,L.g)*smoothstep(uP*.5,uP*.5-11.,d);
+        float clump=vnoise(p*.45); vF=step(.982,aR.w)*step(.4,clump)*step(uP,80.);
+        float lush=smoothstep(60.,90.,uP); float H=(.22+.62*aR.z*clump+.16*aR.w)*(1.+lush*(.15+.75*smoothstep(.45,.8,vnoise(p*.16+31.))))*keep*(1.+vF*.35)*smoothstep(.7,2.6,distance(vec3(p.x,L.r,p.y),uEye)); float t=position.y;
         float a=aR.w*6.283; vec2 dir=vec2(cos(a),sin(a));
         vec3 q=vec3(p.x,L.r-.03,p.y); q.xz+=dir*position.x*(.021+.012*aR.z)*(1.+d*.035)*keep;
         float gust=vnoise(p*.10+uTime*vec2(.42,.30));
         vec2 lean=dir.yx*(.12+.3*aR.z)+vec2(.75,.45)*(gust-.25)*.75*uWind+.05*uWind*sin(uTime*3.+a*9.);
         vec2 off=p-uBody.xz; float push=smoothstep(1.15,.15,length(off))*step(abs(L.r-uBody.y),1.2); lean+=normalize(off+.001)*push*1.7;
         q.xz+=lean*t*t*H; q.y+=t*H*(1.-.35*min(dot(lean,lean),1.6));
-        vP=q; vT=t; vK=clump*.6+aR.z*.4; gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
+        vP=q; vT=t; vK=clump*.6+aR.z*.4; vX=position.x; vS=sunlit(vec3(p.x,L.r+.15+H*t*.6,p.y)); gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
       }`,
-    fragmentShader: `${GLSL} varying vec3 vP; varying float vT,vK,vF;
+    fragmentShader: `${GLSL} varying vec3 vP; varying float vT,vK,vF,vS,vX;
       void main(){
         vec3 c=mix(vec3(.030,.055,.018),mix(vec3(.11,.19,.045),vec3(.24,.25,.07),vK),vT);
         vec3 v=normalize(vP-uEye); float thru=pow(max(dot(v,uSunDir),0.),3.);
-        vec3 l=uAmb*(.55+.5*vT)+uSun*(.22+.4*vT+thru*1.3*vT)+lanterns(vP)*(.35+.65*vT);
+        c*=1.-.28*smoothstep(.55,0.,abs(vX))*(1.-vT*.5); float ao=mix(.42,1.,smoothstep(0.,.65,vT));
+        vec3 l=uAmb*(.55+.5*vT)*ao+uSun*(.24+.46*vT+thru*1.7*vT)*mix(.12,1.15,vS)*ao+lanterns(vP)*(.35+.65*vT);
         c*=l; float bloom=vF*smoothstep(.78,.92,vT); c=mix(c,mix(vec3(.45,.75,1.3),vec3(1.2,.8,.5),uDawn),bloom*.85);
         gl_FragColor=vec4(fogged(c,vP),1.);
       }`,
   });
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false;
-  return { mesh, setCount: (n: number) => { g.instanceCount = Math.min(n, count); }, follow(center: THREE.Vector3, body: THREE.Vector3) { uCenter.value.copy(center); uBody.value.copy(body); } };
+  return { mesh, setCount: (n: number, size: number) => { g.instanceCount = Math.min(n, count); uP.value = size; }, follow(center: THREE.Vector3, body: THREE.Vector3) { uCenter.value.copy(center); uBody.value.copy(body); } };
 }
 
 /** Fireflies and drifting motes that wrap around the viewer. */

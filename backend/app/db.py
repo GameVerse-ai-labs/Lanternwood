@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   pr_url TEXT, note TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(), closed_at TIMESTAMPTZ
 );
+ALTER TABLE feedback ADD COLUMN IF NOT EXISTS context TEXT;
 CREATE TABLE IF NOT EXISTS rate_hits (
   bucket TEXT NOT NULL, window_start TIMESTAMPTZ NOT NULL, hits INT NOT NULL,
   PRIMARY KEY (bucket, window_start)

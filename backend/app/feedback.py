@@ -18,6 +18,7 @@ class Report(BaseModel):
     category: Category
     body: str = Field(min_length=3, max_length=1000)
     build: str = Field(max_length=80)
+    context: str | None = Field(default=None, max_length=300)
 
 
 class Triage(BaseModel):
@@ -44,9 +45,9 @@ def submit(r: Report, request: Request):
         raise HTTPException(429, "Too many reports. Try again in a minute.")
     with connect() as c:
         return c.execute(
-            """INSERT INTO feedback (player_id, category, body, client_build, server_build)
-               VALUES (%s,%s,%s,%s,%s) RETURNING id, status""",
-            (me["id"], r.category, r.body.strip(), r.build, version.label())).fetchone()
+            """INSERT INTO feedback (player_id, category, body, client_build, server_build, context)
+               VALUES (%s,%s,%s,%s,%s,%s) RETURNING id, status""",
+            (me["id"], r.category, r.body.strip(), r.build, version.label(), r.context)).fetchone()
 
 
 @router.get("/mine")
@@ -60,9 +61,14 @@ def mine(request: Request):
 @router.get("")
 def backlog(authorization: str = Header("")):
     _allow(authorization, REVIEW_TOKEN, READ_TOKEN)
+    return every()
+
+
+def every() -> list[dict]:
     with connect() as c:
-        return c.execute("""SELECT id, category, priority, body, status, client_build, server_build, pr_url,
-                            note, created_at FROM feedback ORDER BY priority, id LIMIT 500""").fetchall()
+        return c.execute("""SELECT id, category, priority, body, status, client_build, server_build, context, pr_url,
+                            note, created_at FROM feedback
+                            ORDER BY status IN ('fixed','deployed','closed'), priority, id LIMIT 500""").fetchall()
 
 
 @router.patch("/{fid}")

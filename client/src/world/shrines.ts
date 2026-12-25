@@ -8,7 +8,7 @@ export const NOTE_COLORS = ['#ff6b6b', '#ffc14d', '#6fe38a', '#5fb8ff', '#c38bff
 export interface ShrineState { id: number; progress: number; lit: boolean; stones: number[] }
 
 const stoneMat = () => patch(new THREE.MeshStandardMaterial({ color: '#7d8284', roughness: 0.9, bumpMap: barkTex(), bumpScale: 1.2 }), {
-  frag: 'float rn=vfbm(vW.xz*3.+vW.y*2.6);diffuseColor.rgb*=.55+.8*rn;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.12,.20,.07),smoothstep(.5,.66,vfbm(vW.xz*1.3+vW.y*.8+9.))*.8);',
+  relief: 'return vfbm(q.xz*2.8+q.y*2.4)*.14+vnoise(q.xy*21.+q.z*11.)*.010;', frag: 'float rn=vfbm(vW.xz*3.+vW.y*2.6);diffuseColor.rgb*=.55+.8*rn;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.12,.20,.07),smoothstep(.5,.66,vfbm(vW.xz*1.3+vW.y*.8+9.))*.8);',
 });
 function flameMat(color: string) {
   return new THREE.ShaderMaterial({
