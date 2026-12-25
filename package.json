@@ -15,6 +15,7 @@
     "test:client": "node --test \"tools/*.test.mjs\"",
     "typecheck": "npm --prefix client run typecheck",
     "playthrough": "node tools/playthrough.mjs",
+    "feedback": "node tools/feedback.mjs",
     "rebuild": "bash tools/rebuild.sh"
   },
   "devDependencies": {

@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   pr_url TEXT, note TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(), closed_at TIMESTAMPTZ
 );
+ALTER TABLE feedback ADD COLUMN IF NOT EXISTS context TEXT;
 CREATE TABLE IF NOT EXISTS rate_hits (
   bucket TEXT NOT NULL, window_start TIMESTAMPTZ NOT NULL, hits INT NOT NULL,
   PRIMARY KEY (bucket, window_start)
@@ -45,6 +46,7 @@ def open_pool() -> None:
     global _pool
     _pool = ConnectionPool(
         os.environ["DATABASE_URL"], min_size=1, max_size=8, timeout=10, open=False,
+        check=ConnectionPool.check_connection,  # serverless Postgres drops idle connections when it sleeps
         kwargs={"row_factory": dict_row},
     )
     _pool.open()

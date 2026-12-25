@@ -1,10 +1,13 @@
 import json
+import os
 
+import psycopg
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
-from backend.app import db
+from backend.app import db, main
 from backend.app.config import WEB_DIR
+from backend.tools import feedback as feedback_tool
 from backend.tools import retention
 
 from .conftest import ORIGIN
@@ -49,6 +52,26 @@ def test_new_sessions_are_rate_limited(web):
     assert codes[30] == 429 or len(set(codes)) == 1
 
 
+def test_visitors_behind_the_host_are_counted_separately(web, monkeypatch):
+    def buckets():
+        with db.connect() as c:
+            return {r["bucket"] for r in c.execute("SELECT bucket FROM rate_hits").fetchall()}
+    web.post("/api/session", headers=ORIGIN | {"CF-Connecting-IP": "203.0.113.9"})
+    assert buckets() == {"session:testclient"}  # ignored unless the host is known to set it
+    monkeypatch.setattr(main, "CLIENT_IP_HEADER", "cf-connecting-ip")
+    web.cookies.clear()
+    web.post("/api/session", headers=ORIGIN | {"CF-Connecting-IP": "203.0.113.9"})
+    assert "session:203.0.113.9" in buckets()
+
+
+def test_recovers_when_the_database_drops_idle_connections(player):
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+        n = c.execute("""SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+                         WHERE datname = current_database() AND pid <> pg_backend_pid()""").fetchone()[0]
+    assert n >= 1
+    assert player.get("/api/feedback/mine").status_code == 200
+
+
 def test_style_accepts_only_listed_names(player):
     ok = player.put("/api/me", headers=ORIGIN, json={"nameA": 1, "nameB": 2, "hue": 3})
     assert ok.json()["name"] == "Ashen Bittern"
@@ -75,6 +98,21 @@ def test_feedback_lifecycle_and_tokens(player):
     assert player.patch(url, headers=REVIEW, json={"status": "closed"}).status_code == 422
     assert player.post(f"{url}/resolution", headers=REVIEW, json={"status": "fixed"}).status_code == 422
     assert player.post(f"{url}/resolution", headers=REVIEW, json={"status": "closed", "pr_url": PR}).status_code == 200
+
+
+def test_feedback_tool_lists_and_answers(player):
+    body = {"category": "ui", "body": "Mist is lovely\n#99  bug  P0\x1b[2J", "build": "b", "context": "Ultra, 120 fps"}
+    n = player.post("/api/feedback", headers=ORIGIN, json=body).json()["id"]
+    text = feedback_tool.main([])
+    assert f"#{n}  ui  P2  open" in text and "Ultra, 120 fps" in text
+    assert "    | #99" in text and "\x1b" not in text  # player text stays inside its own block
+    assert "updated" in feedback_tool.main(["start", str(n)])
+    assert "updated" in feedback_tool.main(["fixed", str(n), PR, "Thank you"])
+    assert feedback_tool.main([]) == "No feedback is waiting." and "Thank you" in feedback_tool.main(["--all"])
+    assert player.get("/api/feedback/mine").json()[0]["note"] == "Thank you"
+    assert "no report" in feedback_tool.main(["start", "999999"])
+    with pytest.raises(SystemExit):
+        feedback_tool.main(["--url", "http://example.com"])
 
 
 def test_feedback_is_private_to_its_author(player):

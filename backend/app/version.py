@@ -11,7 +11,7 @@ def info() -> dict:
         built = {"version": "0.0.0", "revision": "unbuilt", "dirty": False, "builtAt": None}
     return {
         **built,
-        "revision": os.environ.get("GIT_SHA") or built["revision"],
+        "revision": os.environ.get("GIT_SHA") or os.environ.get("RENDER_GIT_COMMIT") or built["revision"],
         "environment": HOST_ENV or "local",
         "deploymentId": os.environ.get("DEPLOYMENT_ID"),
         "protocol": LAYOUT["protocol"],

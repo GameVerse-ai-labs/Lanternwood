@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { HUES } from './layout.ts';
 import { glowSprite, patch, type Glow } from './world/env.ts';
 
-const cloth = (c: THREE.ColorRepresentation) => patch(new THREE.MeshStandardMaterial({ color: c, roughness: 0.92, side: THREE.DoubleSide }), { frag: 'diffuseColor.rgb*=.82+.3*vnoise(vW.xy*42.)*vnoise(vW.zy*38.);' });
+const cloth = (c: THREE.ColorRepresentation) => patch(new THREE.MeshStandardMaterial({ color: c, roughness: 0.92, side: THREE.DoubleSide }), { rim: 1.5, relief: 'return sin((q.x+q.y)*330.)*sin((q.z-q.y)*330.)*.0006;', frag: 'diffuseColor.rgb*=.82+.3*vnoise(vW.xy*42.)*vnoise(vW.zy*38.);' });
 const brass = patch(new THREE.MeshStandardMaterial({ color: '#8a6a3c', metalness: 0.75, roughness: 0.38 }));
+const gilt = patch(new THREE.MeshStandardMaterial({ color: '#c89a55', metalness: 0.6, roughness: 0.42, side: THREE.DoubleSide }), { frag: 'diffuseColor.rgb*=.35+.9*step(.35,abs(sin((vW.x+vW.y)*44.)*sin((vW.z-vW.y)*44.)));' });
 const wood = patch(new THREE.MeshStandardMaterial({ color: '#5b412b', roughness: 0.9 }));
 const dark = new THREE.MeshBasicMaterial({ color: '#07070c' });
 
@@ -14,6 +15,9 @@ function cloak(hem: number, waves: number) {
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), k = 1 + 0.10 * Math.pow(Math.max(0, 1 - y), 1.6) * Math.sin(a * waves); p.setXYZ(i, x * k, y, z * k * (z < 0 ? 1.08 : 0.94)); }
   g.computeVertexNormals(); return g;
 }
+
+/** An embroidered band that follows the lower edge of a cloak. */
+function band(hem: number, waves: number) { const g = cloak(hem * 1.012, waves), p = g.attributes.position, keep: number[] = [], ix = g.index!; for (let i = 0; i < ix.count; i += 3) { const t = [0, 1, 2].map((k) => ix.getX(i + k)); if (t.every((v) => p.getY(v) < 0.17)) keep.push(...t); } g.setIndex(keep); return g; }
 
 export class Avatar {
   root = new THREE.Group();
@@ -27,7 +31,7 @@ export class Avatar {
     this.hue = new THREE.Color(HUES[hue]);
     const main = cloth(this.hue.clone().lerp(new THREE.Color('#2a3040'), 0.58)), trim = cloth(this.hue.clone().lerp(new THREE.Color('#3a2c26'), 0.2)), inner = cloth('#2b2623');
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; p.add(o); return o; };
-    mesh(cloak(0.42, 7), main, this.body, 0, 0.09); this.cape = mesh(cloak(0.47, 5), main, this.body, 0, 0.13, -0.05); this.cape.scale.set(1.02, 0.97, 1.06);
+    mesh(cloak(0.42, 7), main, this.body, 0, 0.09); this.cape = mesh(cloak(0.47, 5), main, this.body, 0, 0.13, -0.05); this.cape.scale.set(1.02, 0.97, 1.06); mesh(band(0.42, 7), gilt, this.body, 0, 0.09); mesh(band(0.47, 5), gilt, this.cape);
     mesh(new THREE.TorusGeometry(0.2, 0.055, 8, 22).rotateX(Math.PI / 2), trim, this.body, 0, 1.08); mesh(new THREE.SphereGeometry(0.05, 10, 8), brass, this.body, 0, 1.06, 0.24);
     // Hood: a pulled-back sphere open at the front with a drooping tip
     const hg = new THREE.SphereGeometry(0.31, 28, 20, Math.PI * 0.5 + 0.78, Math.PI * 2 - 1.56, 0, Math.PI * 0.86), hp = hg.attributes.position;
@@ -46,6 +50,7 @@ export class Avatar {
     for (let i = 0; i < 4; i++) { const a = i * 1.571 + 0.785; mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.25, 4), brass, this.lamp, Math.cos(a) * 0.09, -0.29, Math.sin(a) * 0.09); }
     this.flame = mesh(new THREE.SphereGeometry(0.06, 12, 10).scale(1, 1.45, 1), new THREE.MeshBasicMaterial({ color: this.hue }), this.lamp, 0, -0.3); this.flame.castShadow = false;
     this.halo = glowSprite(this.hue, 2, 0.6); this.halo.position.y = -0.3; this.lamp.add(this.halo);
+    this.lamp.traverse((n) => { n.castShadow = false; }); // the light sits inside the lantern
     this.arm.position.set(-0.27, 0.98, 0.04); this.body.add(this.arm);
     for (let i = 0; i < 5; i++) { const s = glowSprite('#ffab4a', 0.34, 0); this.orbs.push(s); this.root.add(s); }
     this.root.add(this.body);

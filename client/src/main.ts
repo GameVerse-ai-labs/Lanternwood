@@ -5,9 +5,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { CinematicPass, LakeMirror, SkyLight, strongGpu } from './world/ultra.ts';
 import { Avatar } from './avatar.ts'; import { Sound } from './audio.ts'; import { Input, type Action } from './input.ts'; import { HUES, LAYOUT, SHRINES, stonePos } from './layout.ts';
 import { Link, api, type Me, type Msg, type Person, type Row, type World } from './net.ts'; import { $, Hud, store } from './ui.ts';
-import { LightPool, U, glowSprite, type Glow } from './world/env.ts'; import { buildForest, buildHeart } from './world/forest.ts'; import { Colliders, WADE_Y, WATER_Y, height } from './world/ground.ts';
+import { LightPool, SH, U, glowSprite, type Glow } from './world/env.ts'; import { buildForest, buildHeart } from './world/forest.ts'; import { Colliders, WADE_Y, WATER_Y, height } from './world/ground.ts';
 import { buildGrass, buildLand, buildMotes } from './world/land.ts'; import { NOTE_COLORS, buildShrines } from './world/shrines.ts';
 
 const canvas = $<HTMLCanvasElement>('view'), sound = new Sound();
@@ -20,7 +21,7 @@ catch (e) { document.body.classList.remove('loading'); $('enter').textContent = 
 renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.75;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(58, 1, 0.1, 480), solid = new Colliders();
 scene.fog = new THREE.FogExp2(0, 0.0125);
-const { group: land, map } = buildLand(), heart = buildHeart(solid), shrines = buildShrines(solid), grass = buildGrass(map, 64000), motes = buildMotes(map, 700);
+const { group: land, map, water, sky: dome } = buildLand(), heart = buildHeart(solid), shrines = buildShrines(solid), grass = buildGrass(map, 400000), motes = buildMotes(map, 700);
 const forest = buildForest(solid), sectors = forest.children as THREE.InstancedMesh[]; scene.add(land, forest, heart.group, grass.mesh, motes.points, ...shrines.map((s) => s.group));
 const hemi = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight(); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06;
 Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 190 }); scene.add(hemi, sun, sun.target);
@@ -31,13 +32,30 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.65, 0.82);
 const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uDim: { value: 0 }, uD: U.uDawn }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse;uniform float uDim,uD;varying vec2 v;void main(){vec3 c=texture2D(tDiffuse,v).rgb;float d=length((v-.5)*vec2(1.05,1.));
    c*=1.-smoothstep(.32,.95,d)*mix(.62,.35,uD);float l=dot(c,vec3(.3,.6,.1));c=mix(vec3(l),c,mix(1.12,.65,uDim));c*=mix(1.,.72,uDim);gl_FragColor=vec4(c,1.);}` });
-composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(grade); composer.addPass(new OutputPass());
+const plain = new RenderPass(scene, camera), cinema = new CinematicPass(scene, camera, map), mirror = new LakeMirror(water, [grass.mesh]), skyLight = new SkyLight(renderer, dome), gpu = strongGpu(renderer.getContext());
+// Last touch on the finished picture: a little sharpening, and fine grain so dark gradients never show bands.
+const finish = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uTime: U.uTime, uSharp: { value: 0 } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `uniform sampler2D tDiffuse;uniform float uTime,uSharp;varying vec2 v;void main(){ivec2 p=ivec2(gl_FragCoord.xy),e=textureSize(tDiffuse,0)-1;vec3 c=texelFetch(tDiffuse,p,0).rgb;
+   if(uSharp>0.){vec3 a=texelFetch(tDiffuse,min(p+ivec2(1,0),e),0).rgb,b=texelFetch(tDiffuse,max(p-ivec2(1,0),ivec2(0)),0).rgb,g=texelFetch(tDiffuse,min(p+ivec2(0,1),e),0).rgb,h=texelFetch(tDiffuse,max(p-ivec2(0,1),ivec2(0)),0).rgb;
+    vec3 lo=min(c,min(min(a,b),min(g,h))),hi=max(c,max(max(a,b),max(g,h)));c=clamp(c+(c*4.-a-b-g-h)*uSharp,lo,hi);}
+   float n=fract(52.9829189*fract(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(.06711056,.00583715))));gl_FragColor=vec4(c+(n-.5)/170.,1.);}` });
+for (const p of [plain, cinema, bloom, grade, new OutputPass(), finish]) composer.addPass(p);
 
-const TIERS = { high: { px: 1.5, grass: 64000, shadow: 2, aa: 4, view: 165 }, medium: { px: 1, grass: 36000, shadow: 3, aa: 4, view: 130 }, low: { px: 0.7, grass: 14000, shadow: 0, aa: 0, view: 100 } } as const;
+const TIERS = {
+  ultra: { px: 2, grass: 400000, field: 96, shadow: 1, map: 4096, reach: 60, aa: 4, view: 235 }, high: { px: 1.5, grass: 64000, field: 58, shadow: 2, map: 2048, reach: 42, aa: 4, view: 165 },
+  medium: { px: 1, grass: 36000, field: 58, shadow: 3, map: 2048, reach: 42, aa: 4, view: 130 }, low: { px: 0.7, grass: 14000, field: 58, shadow: 0, map: 2048, reach: 42, aa: 0, view: 100 },
+} as const;
 type Tier = keyof typeof TIERS; let tier: Tier = 'high';
-function applyTier(t: Tier) { tier = t; const q = TIERS[t]; renderer.setPixelRatio(Math.min(devicePixelRatio, q.px)); grass.setCount(q.grass); sun.castShadow = q.shadow > 0; bloom.enabled = t !== 'low'; for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== q.aa) { rt.samples = q.aa; rt.dispose(); } resize(); }
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); camera.aspect = w / h; camera.fov = w < h ? 70 : 58; camera.updateProjectionMatrix(); motes.setScale(h * renderer.getPixelRatio() / 900 * 6); }
-addEventListener('resize', resize); applyTier(settings.quality === 'auto' ? (matchMedia('(pointer:coarse)').matches ? 'medium' : 'high') : (settings.quality as Tier));
+function applyTier(t: Tier) {
+  tier = t; const q = TIERS[t], ultra = t === 'ultra', aa = ultra ? 0 : q.aa; grass.setCount(q.grass, q.field); sun.castShadow = q.shadow > 0; bloom.enabled = finish.enabled = t !== 'low'; finish.uniforms.uSharp.value = ultra ? 0.16 : 0;
+  plain.enabled = !ultra; cinema.enabled = ultra; pool.shadows(ultra); U.uFine.value = ultra ? 1 : 0; U.uAA.value = q.aa ? 1 : 0;
+  if (sun.shadow.mapSize.x !== q.map) { sun.shadow.mapSize.set(q.map, q.map); sun.shadow.dispose(); } const s = sun.shadow.camera; s.left = s.bottom = -q.reach; s.right = s.top = q.reach; s.updateProjectionMatrix();
+  for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== aa) { rt.samples = aa; rt.dispose(); } resize(); if (!ultra) { cinema.release(); mirror.off(); skyLight.off(scene); }
+}
+/** Ultra draws finer than the screen when there is room, up to about a 4K picture. */
+const sharpness = (w: number, h: number) => (tier === 'ultra' ? Math.min(2, Math.max(devicePixelRatio, 1.5), Math.sqrt(9e6 / (w * h))) : Math.min(devicePixelRatio, TIERS[tier].px));
+function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(sharpness(w, h)); renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); if (tier === 'ultra') mirror.setSize(w * renderer.getPixelRatio(), h * renderer.getPixelRatio()); camera.aspect = w / h; camera.fov = w < h ? 70 : 58; camera.updateProjectionMatrix(); motes.setScale(h * renderer.getPixelRatio() / 900 * 6); }
+const bestTier = (): Tier => (matchMedia('(pointer:coarse)').matches ? 'medium' : gpu.strong ? 'ultra' : 'high'); addEventListener('resize', resize); applyTier(settings.quality in TIERS ? (settings.quality as Tier) : bestTier());
 
 // ---------- light and time of day ----------
 const C = (a: string, b: string) => { const x = new THREE.Color(a), y = new THREE.Color(b), o = new THREE.Color(); return (t: number) => o.copy(x).lerp(y, t); };
@@ -132,7 +150,7 @@ function moveCamera(dt: number, t: number) {
   if (!playing) { const a = t * (settings.calm ? 0 : 0.022) + 0.75, R = 16.5; camera.position.set(Math.sin(a) * R, height(0, 0) + 2.6, Math.cos(a) * R); const side = innerWidth > innerHeight ? 5 : 0; camera.lookAt(-Math.cos(a) * side, height(0, 0) + (side ? 5.2 : 8), Math.sin(a) * side); return; }
   cam.yaw -= input.drag.x * 0.0052 * settings.sens; cam.pitch = Math.max(-0.28, Math.min(1.2, cam.pitch + input.drag.y * 0.004 * settings.sens)); input.drag.x = input.drag.y = 0; cam.d = Math.max(3, Math.min(13, cam.d + input.zoom)); input.zoom = 0;
   want.copy(my.root.position); want.y += 1.55; cam.at.lerp(want, cam.at.distanceTo(want) > 12 ? 1 : 1 - Math.exp(-dt * 14));
-  const q = Math.cos(cam.pitch); camera.position.set(cam.at.x + Math.sin(cam.yaw) * q * cam.d, cam.at.y + Math.sin(cam.pitch) * cam.d, cam.at.z + Math.cos(cam.yaw) * q * cam.d); camera.position.y = Math.max(camera.position.y, Math.max(height(camera.position.x, camera.position.z), WATER_Y) + 0.45);
+  const q = Math.cos(cam.pitch); camera.position.set(cam.at.x + Math.sin(cam.yaw) * q * cam.d, cam.at.y + Math.sin(cam.pitch) * cam.d, cam.at.z + Math.cos(cam.yaw) * q * cam.d); camera.position.y = Math.max(camera.position.y, Math.max(height(camera.position.x, camera.position.z), WATER_Y) + 0.95);
   look.copy(cam.at); look.y += 0.35; camera.lookAt(look);
 }
 function frame(now: number) {
@@ -145,15 +163,19 @@ function frame(now: number) {
   const lit = shrines.filter((s) => s.state.lit).length; heart.update(lit / 6, e); heartGlow.power = 1.3 + lit * 0.18; my.root.visible = playing; if (!playing) my.glow.power = 0;
   moveCamera(dt, t); U.uEye.value.copy(camera.position); pool.assign(glows, playing ? my.root.position : camera.position);
   const f = playing ? my.root.position : up.set(0, 0, 0); sun.target.position.set(Math.round(f.x / 2) * 2, f.y, Math.round(f.z / 2) * 2); sun.position.copy(sun.target.position).addScaledVector(U.uSunDir.value, 95);
-  up.set(0, 0, -1).applyQuaternion(camera.quaternion).setY(0).normalize().multiplyScalar(17); grass.follow(want.copy(camera.position).add(up), my.root.position);
+  up.set(0, 0, -1).applyQuaternion(camera.quaternion).setY(0).normalize().multiplyScalar(17); grass.follow(want.copy(camera.position).addScaledVector(up, tier === 'ultra' ? 1.75 : 1), my.root.position);
+  U.uFocus.value.set(my.root.position.x, my.root.position.y + 1.1, my.root.position.z, playing ? 1 : 0);
   grade.uniforms.uDim.value += ((playing && my.light < 0.15 ? 1 - my.light / 0.15 : 0) - grade.uniforms.uDim.value) * Math.min(1, dt * 2); bloom.strength = 0.45 + Math.max(0, 1 - (t - lastKindle) / 2.5) * 0.55;
   if (playing) { hud.frame(P.x, P.z, cam.yaw, shrines.map((s) => s.state.lit), my.light, my.embers, me.hue); hud.prompt(target()?.text ?? ''); }
   // Fog hides anything past the view distance, so skip those sectors; shadows refresh every few frames.
   const q = TIERS[tier]; for (const s of sectors) { const b = s.boundingSphere!; s.visible = b.center.distanceTo(camera.position) - b.radius < q.view; }
   if (q.shadow && ++shadowTick % q.shadow === 0) renderer.shadowMap.needsUpdate = true;
-  composer.render(dt);
+  SH.uShadow.value = sun.shadow.map?.depthTexture ?? null; SH.uShadowM.value = sun.shadow.matrix; SH.uShadowOn.value = q.shadow && SH.uShadow.value ? 1 : 0;
+  renderer.toneMappingExposure = 1.75 + (tier === 'ultra' ? 0.15 - 0.55 * e : 0);
+  if (tier === 'ultra') { skyLight.update(scene, e); mirror.render(renderer, scene, camera); }
+  composer.render(dt); frames++;
   // Step quality down if the device cannot keep up.
-  if (settings.quality === 'auto' && !document.hidden && raw < 0.5 && ++fastFrames > 90) { slowFor = raw > 1 / 38 ? slowFor + raw : Math.max(0, slowFor - raw * 2); if (slowFor > 2.5 && tier !== 'low') { slowFor = 0; fastFrames = 0; applyTier(tier === 'high' ? 'medium' : 'low'); } }
+  if (settings.quality === 'auto' && !document.hidden && raw < 0.5 && ++fastFrames > 90) { slowFor = raw > 1 / 38 ? slowFor + raw : Math.max(0, slowFor - raw * 2); if (slowFor > 2.5 && tier !== 'low') { slowFor = 0; fastFrames = 0; applyTier(tier === 'ultra' ? 'high' : tier === 'high' ? 'medium' : 'low'); } }
 }
 
 // ---------- title, menu and connection ----------
@@ -165,19 +187,27 @@ $('reroll').onclick = () => { const r = (n: number) => Math.floor(Math.random() 
 function enter(code: string, secret: boolean) {
   sound.start(); sound.setVolume(settings.volume); free(my.root); my = new Avatar(me.hue); scene.add(my.root); $<HTMLButtonElement>('enter').disabled = true; link?.close();
   link = new Link(code, secret, onMsg, (s) => {
-    if (s === 'open') { const first = !playing; playing = true; input.enabled = true; $('hud').hidden = false; document.body.classList.add('playing'); $<HTMLButtonElement>('enter').disabled = false; if (first) { cam.yaw = Math.atan2(P.x, P.z); P.r = cam.yaw + Math.PI; canvas.focus(); if (guide < 3) step(0); else hud.toast(`Night ${world!.night}`, 2600); } else hud.toast('Back in the forest', 1800, true); }
+    if (s === 'open') { const first = !playing; playing = true; input.enabled = true; $('hud').hidden = false; document.body.classList.add('playing'); $<HTMLButtonElement>('enter').disabled = false; if (first) { cam.yaw = Math.atan2(P.x, P.z); P.r = cam.yaw + Math.PI; canvas.focus(); if (guide < 3) step(0); else world && hud.toast(`Night ${world.night}`, 2600); } else hud.toast('Back in the forest', 1800, true); }
     else if (s === 'lost') { if (playing) hud.toast('The path is lost. Finding it again…', 9000, true); else $('lobby').textContent = 'Looking for the path…'; } else toTitle('The connection was lost. Try entering again.');
   });
 }
 function toTitle(text: string) { link?.close(); link = null; playing = false; input.enabled = false; input.reset(); world = null; for (const o of others.values()) free(o.a.root); others.clear(); [...embers.keys()].forEach(takeEmber); shrines.forEach((s) => s.set({ id: s.spec.id, progress: 0, lit: false, stones: [0, 0, 0] })); $('hud').hidden = true; document.body.classList.remove('playing'); const b = $<HTMLButtonElement>('enter'); b.disabled = false; b.textContent = 'Enter the forest'; b.onclick = () => enter('', false); history.replaceState(null, '', location.pathname); $('lobby').textContent = text; void api<Me>('/session', 'POST').then((m) => { me = m; showMe(); }).catch(() => {}); }
-const box = $<HTMLDialogElement>('menu-box'), openMenu = () => { input.reset(); box.showModal(); }; $('menu').onclick = $('open-settings').onclick = openMenu;
+const box = $<HTMLDialogElement>('menu-box'), openMenu = () => { input.reset(); box.showModal(); };
+let frames = 0, fps = 0; setInterval(() => { const n = frames; frames = 0; if (!document.hidden) fps = n; if (box.open) { const s = renderer.getDrawingBufferSize(new THREE.Vector2()); $('perf').textContent = `${tier[0].toUpperCase()}${tier.slice(1)} graphics: ${n} frames a second at ${s.x} × ${s.y} on ${gpu.name}`; } }, 1000); $('menu').onclick = $('open-settings').onclick = openMenu;
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && playing && !document.querySelector('dialog[open]')) { e.preventDefault(); openMenu(); } });
 document.querySelectorAll<HTMLElement>('[data-e]').forEach((b) => (b.onclick = () => { if (playing) emote(b.dataset.e!); box.close(); })); $('leave').onclick = () => { box.close(); if (playing) toTitle('You left the forest.'); };
 const bind = (id: string, k: 'volume' | 'sens', f?: (v: number) => void) => { const el = $<HTMLInputElement>(id); el.value = String(settings[k]); el.oninput = () => { settings[k] = +el.value; store.set(k, settings[k]); f?.(settings[k]); }; }; bind('volume', 'volume', (v) => sound.setVolume(v)); bind('sens', 'sens');
-$<HTMLSelectElement>('quality').value = settings.quality; $('quality').onchange = () => { settings.quality = $<HTMLSelectElement>('quality').value; store.set('quality', settings.quality); applyTier(settings.quality === 'auto' ? 'high' : (settings.quality as Tier)); }; $<HTMLInputElement>('calm').checked = settings.calm; $('calm').onchange = () => { settings.calm = $<HTMLInputElement>('calm').checked; store.set('calm', settings.calm); };
+$<HTMLSelectElement>('quality').value = settings.quality; $('quality').onchange = () => { settings.quality = $<HTMLSelectElement>('quality').value; store.set('quality', settings.quality); applyTier(settings.quality === 'auto' ? bestTier() : (settings.quality as Tier)); }; $<HTMLInputElement>('calm').checked = settings.calm; $('calm').onchange = () => { settings.calm = $<HTMLInputElement>('calm').checked; store.set('calm', settings.calm); };
 $('invite').onclick = async () => { const u = `${location.origin}/?grove=${link!.code}`; try { if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ title: 'Lanternwood', url: u }); else { await navigator.clipboard.writeText(u); hud.toast('Invite link copied. Anyone with it can join this grove.', 3200, true); } } catch { hud.toast(u, 9000, true); } };
-const rbox = $<HTMLDialogElement>('report-box'), rbody = $<HTMLTextAreaElement>('r-body'); let build = 'unknown'; $('report').onclick = () => { box.close(); $('r-status').textContent = ''; rbox.showModal(); }; $('r-cancel').onclick = () => rbox.close(); rbody.oninput = () => { $('r-count').textContent = String(rbody.value.length); };
-$('report-form').onsubmit = async (e) => { e.preventDefault(); $('r-status').textContent = 'Sending…'; try { const r = await api<{ id: number }>('/feedback', 'POST', { category: $<HTMLSelectElement>('r-cat').value, body: rbody.value, build }); rbody.value = ''; $('r-count').textContent = '0'; $('r-status').textContent = `Thank you. Your report is number ${r.id}.`; } catch (x) { $('r-status').textContent = (x as Error).message; } };
+const rbox = $<HTMLDialogElement>('report-box'), rbody = $<HTMLTextAreaElement>('r-body'); let build = 'unknown'; $('report').onclick = () => { box.close(); $('r-status').textContent = ''; rbox.showModal(); void showSent(); }; $('r-cancel').onclick = () => rbox.close(); rbody.oninput = () => { $('r-count').textContent = String(rbody.value.length); };
+const STATUS: Record<string, string> = { open: 'Received', in_progress: 'Being worked on', fixed: 'Fixed, coming in the next update', deployed: 'Live now', closed: 'Closed' };
+const situation = () => `${settings.quality === 'auto' ? `automatic ${tier}` : tier} graphics, ${fps || '?'} fps, ${gpu.name}, ${playing ? `at ${Math.round(P.x)}, ${Math.round(P.z)}` : 'title screen'}`.slice(0, 300);
+async function showSent() {
+  try { const list = await api<{ id: number; body: string; status: string; note: string | null }[]>('/feedback/mine'); $('r-mine').hidden = !list.length;
+    $('r-mine').querySelector('ul')!.replaceChildren(...list.map((f) => { const li = document.createElement('li'), add = (t: string, s: string) => { const e = document.createElement(t); e.textContent = s; li.append(e); }; add('b', `Number ${f.id}: ${STATUS[f.status] ?? f.status}`); add('q', f.body); if (f.note) add('em', `Answer: ${f.note}`); return li; }));
+  } catch { $('r-mine').hidden = true; }
+}
+$('report-form').onsubmit = async (e) => { e.preventDefault(); $('r-status').textContent = 'Sending…'; try { const r = await api<{ id: number }>('/feedback', 'POST', { category: $<HTMLSelectElement>('r-cat').value, body: rbody.value, build, context: situation() }); rbody.value = ''; $('r-count').textContent = '0'; $('r-status').textContent = `Thank you. This is number ${r.id}.`; void showSent(); } catch (x) { $('r-status').textContent = (x as Error).message; } };
 async function begin() {
   sky(0); renderer.compile(scene, camera); renderer.setAnimationLoop(frame); document.body.classList.remove('loading');
   void api<any>('/version').then((v) => { build = `${v.version}+${String(v.revision).slice(0, 9)}${v.dirty ? '*' : ''}`; $('build').textContent = `${v.environment.toUpperCase()} ${build}`; }).catch(() => {});
@@ -185,5 +215,5 @@ async function begin() {
   showMe(); const b = $<HTMLButtonElement>('enter'), p = $<HTMLButtonElement>('private'); b.disabled = p.disabled = false; b.textContent = invite ? 'Join your friends' : 'Enter the forest'; b.onclick = () => enter(invite, false); p.onclick = () => enter('', true);
   void api<{ players: number }>('/lobby').then((l) => { $('lobby').textContent = l.players ? `${l.players} ${l.players === 1 ? 'light is' : 'lights are'} moving in the forest now.` : 'The forest is quiet. Yours would be the first light.'; }).catch(() => {});
 }
-if (import.meta.env.VITE_DEBUG === '1') (window as any).__lw = { scene, composer, bloom, grass, motes, sun, applyTier, P, cam, input, shrines, embers, others, renderer, get my() { return my; }, get link() { return link; }, get tier() { return tier; }, set dawn(v: number) { dawn = v; if (world) world.phase = v ? 'dawn' : 'night'; } };
+if (import.meta.env.VITE_DEBUG === '1') (window as any).__lw = { frame, scene, composer, bloom, grass, motes, sun, applyTier, P, cam, input, shrines, embers, others, renderer, get my() { return my; }, get link() { return link; }, get tier() { return tier; }, set dawn(v: number) { dawn = v; if (world) world.phase = v ? 'dawn' : 'night'; } };
 void document.fonts.ready.then(() => begin());

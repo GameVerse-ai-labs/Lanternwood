@@ -8,15 +8,30 @@
 | `PORT` | Injected by the host, 8000 by default |
 | `APP_ENV` | `preview` or `production` when hosted: secure cookies on, API docs off |
 | `GIT_SHA`, `DEPLOYMENT_ID` | Reported by `/api/version` |
+| `CLIENT_IP_HEADER` | Header in which a trusted host puts the visitor's address; `cf-connecting-ip` on Render |
 | `FEEDBACK_REVIEW_TOKEN` / `FEEDBACK_READ_TOKEN` | Full and read-only review access; both turn off if equal |
 | `FEEDBACK_RETENTION_DAYS` | Days before closed reports are deleted, default 90 |
 
 ## Data kept
 
 Guest sessions last 90 days. Sessions are stored as hashes, and names come from a fixed list. Players without a live session and
-old closed reports are removed by `python -m backend.tools.retention` (add `--dry-run` to preview); schedule it daily.
+old closed reports are removed by `python -m backend.tools.retention` (add `--dry-run` to preview). A hosted server runs it at start and then daily.
 `DELETE /api/me` erases a player and their reports; the menu does not offer this yet.
+Feedback stores the player's words plus the build, graphics setting, frame rate, graphics card and position in the forest; the form says so.
 Past dawns keep the generated names of the players present.
+
+## Hosting on Render with Neon
+
+`render.yaml` describes the service: one Docker instance that deploys `main` after its checks pass.
+
+1. In Neon, create a project in the region nearest the Render one. Copy the **direct** connection string (pooling off), since the server keeps its own small pool.
+2. In Render, choose **New > Blueprint**, pick this repository, and paste the string as `DATABASE_URL`.
+3. Check `https://YOUR-HOST/ready`, then run `npm run playthrough -- https://YOUR-HOST`. It plays a private night and records one dawn.
+
+- The health check is `/health`, not `/ready`: a regular database check would keep Neon awake and use up its free hours.
+- The free Render plan sleeps after 15 quiet minutes and takes about a minute to wake. Paid plans stay on.
+- Keep `numInstances` at 1; groves live in memory. A deploy ends current nights, and players reconnect on their own.
+- To undo a bad release, use **Rollback** in Render's deploy list.
 
 ## Assets
 

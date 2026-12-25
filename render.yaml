@@ -1,0 +1,24 @@
+# Hosting on Render with a Neon database. Steps are in docs/operations.md.
+services:
+  - type: web
+    name: lanternwood
+    runtime: docker
+    plan: free # change to 0.5c-512mb for a server that never sleeps
+    region: oregon # choose the Neon region nearest to this
+    branch: main
+    autoDeployTrigger: checksPass
+    numInstances: 1 # groves live in this server's memory
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health # not /ready, which would keep Neon awake
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      - key: DATABASE_URL
+        sync: false # paste the direct connection string from Neon
+      - key: FEEDBACK_READ_TOKEN
+        generateValue: true
+      - key: FEEDBACK_REVIEW_TOKEN
+        generateValue: true

@@ -13,6 +13,8 @@ npm run build
 npm run dev
 ```
 
+In Windows PowerShell, if scripts are blocked, type `npm.cmd` instead of `npm`.
+
 Open http://localhost:8000. Set `PORT` to use another port. `npm run dev` starts its own local Postgres 16 in `.data/`.
 
 With Docker instead: `npm run rebuild` (set `APP_PORT` if 8000 is taken).
@@ -21,6 +23,18 @@ With Docker instead: `npm run rebuild` (set `APP_PORT` if 8000 is taken).
 
 - `npm test` runs the database guard, backend tests, client logic tests and type check.
 - `npm run playthrough -- http://localhost:8000` sends two bots through a whole night on a running server.
+
+## Feedback
+
+Players send feedback from **Menu → Give feedback** and see the answers there. To read it:
+
+- `npm run feedback` lists what is waiting on this computer, whether or not the game is running.
+- `npm run feedback -- fixed 12 PULL_REQUEST_URL "Your answer"` answers number 12.
+- Add `--url https://your-game` for a hosted game, with `FEEDBACK_READ_TOKEN` set.
+
+## Graphics
+
+**Automatic** picks Ultra on the strongest desktop cards. The menu shows the frame rate and graphics card in use.
 
 ## Where things are
 

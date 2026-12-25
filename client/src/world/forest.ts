@@ -57,13 +57,13 @@ function crown(b: Builder, r: () => number, c: V3, rx: number, ry: number, cards
 }
 /** A drooping bough (or fern frond): a strip bent downward. */
 function bough(b: Builder, base: V3, a: number, len: number, wid: number, rise: number, droop: number, tint: V3, sway: number) {
-  const dx = Math.cos(a), dz = Math.sin(a), k: number[] = [], N = 3;
+  const dx = Math.cos(a), dz = Math.sin(a), k: number[] = [], N = 4;
   for (let i = 0; i <= N; i++) {
     const t = i / N, y = base[1] + rise * t * len - droop * t * t * len, sh = 0.42 + 0.58 * t;
-    for (const s of [-1, 1]) k.push(b.v([base[0] + dx * t * len - dz * s * wid / 2, y - 0.05 * wid, base[2] + dz * t * len + dx * s * wid / 2],
-      norm([dx * 0.55 - dz * s * 0.35, 0.9, dz * 0.55 + dx * s * 0.35]), s * 0.5 + 0.5, t, [tint[0] * sh, tint[1] * sh, tint[2] * sh], sway * t));
+    for (const s of [-1, 0, 1]) k.push(b.v([base[0] + dx * t * len - dz * s * wid / 2, y - 0.05 * wid - Math.abs(s) * wid * 0.16, base[2] + dz * t * len + dx * s * wid / 2],
+      norm([dx * 0.55 - dz * s * 0.6, 0.9, dz * 0.55 + dx * s * 0.6]), s * 0.5 + 0.5, t, [tint[0] * sh, tint[1] * sh, tint[2] * sh], sway * t));
   }
-  for (let i = 0; i < N; i++) b.i.push(k[i * 2], k[i * 2 + 2], k[i * 2 + 1], k[i * 2 + 1], k[i * 2 + 2], k[i * 2 + 3]);
+  for (let i = 0; i < N; i++) for (const s of [0, 1]) { const q = i * 3 + s; b.i.push(k[q], k[q + 3], k[q + 1], k[q + 1], k[q + 3], k[q + 4]); }
 }
 
 function pine(seed: number, H: number, spread: number, tint: V3) {
@@ -88,37 +88,39 @@ function broad(seed: number, H: number, W: number, tint: V3, barkTint: V3) {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * 6.283 + r() * 0.7, L = W * (0.5 + r() * 0.4), up = H * (0.18 + r() * 0.3), end: V3 = [lean + Math.cos(a) * L, fork + up, Math.sin(a) * L];
     limb(bark, [[lean * 0.92, fork * 0.93, 0.02], [lean + Math.cos(a) * L * 0.45, fork + up * 0.35, Math.sin(a) * L * 0.45], end], (t) => 0.24 - 0.17 * t, 5, 0, barkTint, 0.5);
-    crown(leaf, r, end, W * 0.46, W * 0.33, 24, 1.75, tint);
+    crown(leaf, r, end, W * 0.46, W * 0.33, 34, 1.5, tint);
   }
-  crown(leaf, r, [lean, H * 0.86, 0], W * 0.6, W * 0.4, 38, 1.9, tint);
+  crown(leaf, r, [lean, H * 0.86, 0], W * 0.6, W * 0.4, 54, 1.6, tint);
   return { bark: bark.geo(), leaf: leaf.geo() };
 }
 
 function canvasTex(size: number, draw: (g: CanvasRenderingContext2D, r: () => number) => void, repeat = false) {
   const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d')!, rng(size + 5));
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
-const leafTex = () => canvasTex(256, (g, r) => {
-  for (let i = 0; i < 95; i++) {
-    const a = r() * 6.283, d = Math.sqrt(r()) * 98, x = 128 + Math.cos(a) * d, y = 128 + Math.sin(a) * d, L = 13 + r() * 13, v = 110 + r() * 110;
+const leafTex = () => canvasTex(512, (g, r) => {
+  g.scale(2, 2);
+  for (let i = 0; i < 150; i++) {
+    const a = r() * 6.283, d = Math.sqrt(r()) * 103, x = 128 + Math.cos(a) * d, y = 128 + Math.sin(a) * d, L = 9 + r() * 11, v = 85 + (i / 150) * 60 + r() * 75;
     g.save(); g.translate(x, y); g.rotate(r() * 6.283); g.fillStyle = `rgb(${v * 0.86},${v},${v * 0.6})`;
     g.beginPath(); g.moveTo(-L, 0); g.quadraticCurveTo(0, -L * 0.62, L, 0); g.quadraticCurveTo(0, L * 0.62, -L, 0); g.fill();
     g.strokeStyle = `rgba(20,30,10,.35)`; g.beginPath(); g.moveTo(-L, 0); g.lineTo(L, 0); g.stroke(); g.restore();
   }
 });
-const needleTex = () => canvasTex(256, (g, r) => { // v=0 (trunk end) is the canvas bottom
+const needleTex = () => canvasTex(512, (g, r) => { // v=0 (trunk end) is the canvas bottom
   g.lineCap = 'round';
   const twig = (x: number, y: number, a: number, L: number, w: number) => {
-    g.strokeStyle = '#6b5a3c'; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L); g.stroke();
-    for (let t = 0.05; t < 1; t += 5.5 / L) for (const s of [-1, 1]) {
-      const v = 95 + r() * 125, px = x + Math.cos(a) * L * t, py = y + Math.sin(a) * L * t, q = a + s * (0.75 + r() * 0.35), n = 17 * (1.1 - t * 0.5);
-      g.strokeStyle = `rgb(${v * 0.62},${v},${v * 0.66})`; g.lineWidth = 3; g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(q) * n, py + Math.sin(q) * n); g.stroke();
+    const bend = (r() - 0.5) * 0.5, at = (t: number): [number, number] => [x + Math.cos(a + bend * t) * L * t, y + Math.sin(a + bend * t) * L * t];
+    g.strokeStyle = '#5e5036'; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); for (let t = 0.2; t <= 1; t += 0.2) g.lineTo(...at(t)); g.stroke();
+    for (let t = 0.03; t < 1; t += 2.6 / L) for (const s of [-1, 1]) {
+      const v = 70 + r() * 105 + t * 45, [px, py] = at(t), q = a + bend * t + s * (0.45 + r() * 0.65), n = (17 + r() * 11) * (1.1 - t * 0.55);
+      g.strokeStyle = `rgb(${v * 0.6},${v},${v * (0.6 + r() * 0.14)})`; g.lineWidth = 2 + r() * 1.3; g.beginPath(); g.moveTo(px, py); g.quadraticCurveTo(px + Math.cos(q) * n * 0.6, py + Math.sin(q) * n * 0.6, px + Math.cos(q - s * 0.22) * n, py + Math.sin(q - s * 0.22) * n); g.stroke();
     }
   };
-  for (let i = 0; i < 8; i++) { const y = 240 - i * 28, L = 112 * (1 - i / 10); twig(128, y, -Math.PI / 2 - 0.95, L, 4); twig(128, y, -Math.PI / 2 + 0.95, L, 4); }
-  twig(128, 254, -Math.PI / 2, 246, 6);
+  for (let i = 0; i < 13; i++) for (const s of [-1, 1]) { const y = 486 - i * 35 - r() * 16, L = 225 * (1 - i / 15.5) * (0.82 + r() * 0.25); twig(256, y, -Math.PI / 2 + s * (0.8 + r() * 0.35), L, 5); }
+  twig(256, 508, -Math.PI / 2, 490, 8);
 });
 const frondTex = () => canvasTex(128, (g, r) => {
   for (let i = 0; i < 15; i++) for (const s of [-1, 1]) {
@@ -135,7 +137,7 @@ export const barkTex = (() => { let t: THREE.Texture; return () => (t ??= canvas
 }, true)); })();
 
 const cut = (map: THREE.Texture, wind = true, dissolve = true) => patch(new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }), {
-  wind, dissolve, frag: 'diffuseColor.rgb*=1.25;',
+  wind, dissolve, leafy: true, frag: 'diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.3,.6,.1))),diffuseColor.rgb,.86)*1.2;',
 });
 
 function scatter(count: number, seed: number, ok: (x: number, z: number, r: () => number) => boolean, R = LAYOUT.worldRadius + 8) {
@@ -160,7 +162,7 @@ export function buildForest(solid: Colliders) {
     }
   };
   const bark = patch(new THREE.MeshStandardMaterial({ map: barkTex(), vertexColors: true, roughness: 1, bumpMap: barkTex(), bumpScale: 2.5 }), {
-    wind: true, dissolve: true, frag: 'float ms=smoothstep(.42,.75,vfbm(vW.xz*1.4+vW.y*.7));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.17,.05),ms*.6);',
+    wind: true, dissolve: true, relief: 'return vfbm(vec2(q.x+q.z,q.y*.35)*5.)*.10;', frag: 'float ms=smoothstep(.42,.75,vfbm(vW.xz*1.4+vW.y*.7));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.17,.05),ms*.6);',
   });
   const leaf = cut(leafTex()), needle = cut(needleTex());
   const kinds = [
@@ -180,6 +182,21 @@ export function buildForest(solid: Colliders) {
   for (let i = 0; i < 9; i++) bough(fb, [0, 0.05, 0], (i / 9) * 6.283 + fr() * 0.4, 0.95 + fr() * 0.4, 0.42, 1.05, 0.95, [0.55, 0.75, 0.4], 0.5);
   place(fb.geo(), cut(frondTex(), true, false), scatter(1500, 41, (x, z, r) => !inClearing(x, z, -3) && trail(x, z) < 0.05 && fbm(x / 9, z / 9, 2) > 0.42 + r() * 0.2), false);
 
+  // Moonlit wildflowers in drifts
+  const petal = new Builder(), pr = rng(6);
+  for (let f = 0; f < 5; f++) {
+    const x = (pr() - 0.5) * 0.7, z = (pr() - 0.5) * 0.7, h = 0.32 + pr() * 0.34, tilt = pr() * 6.283, p0 = petal.p.length / 3;
+    petal.v([x - 0.008, 0, z], [0, 1, 0], 0, 0, [0.05, 0.12, 0.03], 0); petal.v([x + 0.008, 0, z], [0, 1, 0], 0, 0, [0.05, 0.12, 0.03], 0); petal.v([x + 0.03, h, z], [0, 1, 0], 0, 0, [0.1, 0.2, 0.05], 0.25); petal.i.push(p0, p0 + 1, p0 + 2);
+    for (let i = 0; i < 5; i++) { const a = tilt + (i / 5) * 6.283, w = 0.5, L = 0.075, c = petal.p.length / 3, X = x + 0.03;
+      petal.v([X, h, z], [0, 1, 0], 0, 0, [1, 0.85, 0.45], 0.25); petal.v([X + Math.cos(a - w) * L * 0.75, h + 0.02, z + Math.sin(a - w) * L * 0.75], [0, 1, 0], 0, 0, [0.75, 0.8, 1], 0.25); petal.v([X + Math.cos(a) * L * 1.25, h + 0.005, z + Math.sin(a) * L * 1.25], [0, 1, 0], 0, 0, [0.9, 0.92, 1], 0.25); petal.v([X + Math.cos(a + w) * L * 0.75, h + 0.02, z + Math.sin(a + w) * L * 0.75], [0, 1, 0], 0, 0, [0.75, 0.8, 1], 0.25);
+      petal.i.push(c, c + 1, c + 2, c, c + 2, c + 3); }
+  }
+  const bloomGeo = petal.geo().scale(0.62, 0.8, 0.62), drift = (seed: number, off: number) => scatter(1300, seed, (x, z) => trail(x, z) < 0.1 && Math.hypot(x, z) > 7 && fbm(x / 8 + off, z / 8, 2) > 0.62);
+  for (const [seed, off, color] of [[51, 80, '#8fb4ff'], [52, 120, '#ffe9c9'], [53, 160, '#d59bff']] as const) {
+    const bm = patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, side: THREE.DoubleSide }), { wind: true, frag: 'float lit_=smoothstep(.3,.8,vColor.b);', glow: 'diffuseColor.rgb*lit_*.16' });
+    place(bloomGeo, bm, drift(seed, off), false);
+  }
+
   // Bushes
   const bb = new Builder(), br = rng(4); crown(bb, br, [0, 0.5, 0], 0.95, 0.65, 26, 1.0, [0.45, 0.6, 0.32]);
   place(bb.geo(), leaf, scatter(420, 42, (x, z) => !inClearing(x, z, 0) && trail(x, z) < 0.02));
@@ -189,7 +206,7 @@ export function buildForest(solid: Colliders) {
   for (let i = 0; i < rp.count; i++) { const x = rp.getX(i), y = rp.getY(i), z = rp.getZ(i), k = 0.72 + 0.5 * noise(x * 1.6 + 5, z * 1.6 + y * 2.1) + 0.12 * noise(x * 6, z * 6 + y * 6); rp.setXYZ(i, x * k * 1.25, y * k * 0.8, z * k); }
   rock.computeVertexNormals();
   const stone = patch(new THREE.MeshStandardMaterial({ color: '#6f7472', roughness: 0.92 }), {
-    frag: 'float rn=vfbm(vW.xz*2.+vW.y*2.);diffuseColor.rgb*=.6+.7*rn;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.18,.05),smoothstep(.45,.62,vfbm(vW.xz*.9+3.))*.8);',
+    relief: 'return vfbm(q.xz*2.6+q.y*2.2)*.22+vnoise(q.xy*17.+q.z*9.)*.012;', frag: 'float rn=vfbm(vW.xz*2.+vW.y*2.);diffuseColor.rgb*=.6+.7*rn;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.18,.05),smoothstep(.45,.62,vfbm(vW.xz*.9+3.))*.8);',
   });
   const rocks = scatter(330, 43, (x, z, r) => trail(x, z) < 0.05 && !inClearing(x, z, -1) && (lakeDist(x, z) < LAYOUT.lake.r + 13 || r() < 0.3));
   rocks.forEach((m) => { const s = m.elements[5]; solid.add(m.elements[12], m.elements[14], Math.hypot(m.elements[0], m.elements[2]) * 0.8 * (s > 0.7 ? 1 : 0.6)); });
