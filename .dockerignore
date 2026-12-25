@@ -1,0 +1,9 @@
+*
+!package.json
+!backend
+!client
+!shared
+!tools/build-web.mjs
+**/node_modules
+**/dist
+**/__pycache__

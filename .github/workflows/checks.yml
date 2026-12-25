@@ -1,0 +1,33 @@
+name: checks
+on: { pull_request: , push: { branches: [main] } }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: app, POSTGRES_PASSWORD: local_ci_only, POSTGRES_DB: lanternwood_test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U app" --health-interval 2s --health-retries 30
+    env: { TEST_DATABASE_URL: "postgres://app:local_ci_only@127.0.0.1:5432/lanternwood_test" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: npm run setup
+      - run: npm run build
+      - run: npm test
+      - name: Fail if tests that need the web build were skipped
+        run: |
+          .venv/bin/python -m pytest -q -rs backend/tests -k static_cache | tee out.txt
+          ! grep -q skipped out.txt
+      - name: Two players finish a night
+        run: |
+          DATABASE_URL="$TEST_DATABASE_URL" .venv/bin/python -m uvicorn backend.app.main:app --port 8000 &
+          for i in $(seq 30); do curl -sf localhost:8000/ready && break; sleep 1; done
+          node tools/playthrough.mjs http://localhost:8000

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#071018"><meta name="description" content="A shared night forest. Gather embers, wake the shrines and bring the dawn together.">
+<title>Lanternwood</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1a22'/%3E%3Cpath d='M16 5c5 6 7 9 7 13a7 7 0 0 1-14 0c0-4 2-7 7-13z' fill='%23ffb35c'/%3E%3C/svg%3E">
+</head>
+<body class="loading">
+<canvas id="view" aria-label="The forest"></canvas>
+<div id="veil"></div>
+
+<main id="title">
+  <h1>Lanternwood</h1>
+  <p class="lede">The forest has forgotten the morning. Find the others, wake the six shrines, and bring back the dawn.</p>
+  <section class="you" aria-label="Your lantern-bearer">
+    <div class="name"><strong id="name">&nbsp;</strong><button id="reroll" class="quiet">New name</button></div>
+    <div id="hues" role="radiogroup" aria-label="Lantern color"></div>
+  </section>
+  <button id="enter" class="primary" disabled>Growing the forest…</button>
+  <div class="alt"><button id="private" class="quiet" disabled>Start a private grove</button><button id="open-settings" class="quiet">Settings</button></div>
+  <p id="lobby" class="faint" role="status"></p>
+</main>
+
+<div id="hud" hidden>
+  <div id="compass" aria-hidden="true"></div>
+  <div id="corner"><span id="people"></span><button id="invite" class="chip">Invite</button><button id="menu" class="chip">Menu</button></div>
+  <p id="toast" role="status" aria-live="polite"></p>
+  <button id="prompt" hidden></button>
+  <div id="lantern"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" class="track"/><circle cx="24" cy="24" r="20" class="fill" id="meter" pathLength="100"/><path d="M24 12c5 6 7 9 7 13a7 7 0 0 1-14 0c0-4 2-7 7-13z"/></svg><div><span id="embers" aria-label="Embers carried"></span><small id="lamp-text">Lantern bright</small></div></div>
+  <div id="notes" role="group" aria-label="Sing a note"></div>
+  <div id="stick" aria-hidden="true"><i></i></div><button id="hop" aria-label="Jump">Jump</button>
+</div>
+
+<dialog id="menu-box"><form method="dialog"><h2>Menu</h2>
+  <div class="gestures"><button type="button" data-e="wave">Wave <kbd>F</kbd></button><button type="button" data-e="bow">Bow <kbd>B</kbd></button><button type="button" data-e="sit">Sit <kbd>C</kbd></button><button type="button" data-e="cheer">Cheer <kbd>G</kbd></button></div>
+  <label>Volume <input type="range" id="volume" min="0" max="1" step="0.05"></label>
+  <label>Camera speed <input type="range" id="sens" min="0.3" max="2" step="0.1"></label>
+  <label>Graphics <select id="quality"><option value="auto">Automatic</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+  <label class="check"><input type="checkbox" id="calm"> Reduce motion</label>
+  <dl class="keys"><dt>Walk</dt><dd>W A S D</dd><dt>Look</dt><dd>Drag, or ← →</dd><dt>Use</dt><dd>E</dd><dt>Jump</dt><dd>Space</dd><dt>Walk softly</dt><dd>Shift</dd><dt>Sing</dt><dd>1 to 5</dd></dl>
+  <div class="row"><button type="button" id="report" class="quiet">Report a problem</button><button type="button" id="leave" class="quiet">Leave the forest</button></div>
+  <p id="stats" class="faint"></p><button class="primary">Close</button><p id="build" class="faint"></p></form></dialog>
+
+<dialog id="report-box"><form id="report-form"><h2>Report a problem</h2>
+  <label>What kind? <select id="r-cat"><option value="bug">Something is broken</option><option value="gameplay">How it plays</option><option value="performance">It runs slowly</option><option value="accessibility">Accessibility</option><option value="feature">An idea</option><option value="privacy">Privacy</option></select></label>
+  <label>What happened? <textarea id="r-body" rows="5" maxlength="1000" minlength="3" required></textarea></label><p class="faint"><span id="r-count">0</span> of 1000. Only you and the reviewers can read this. Please leave out personal details.</p>
+  <p id="r-status" role="status"></p><div class="row"><button type="button" id="r-cancel" class="quiet">Cancel</button><button class="primary">Send report</button></div></form></dialog>
+<script type="module" src="/src/main.ts"></script>
+</body></html>

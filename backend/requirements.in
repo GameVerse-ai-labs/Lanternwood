@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+websockets
+psycopg[binary]
+psycopg_pool
+pytest
+httpx

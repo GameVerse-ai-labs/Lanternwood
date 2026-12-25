@@ -1,0 +1,23 @@
+{
+  "name": "lanternwood",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "setup": "npm ci && npm --prefix client ci && node tools/setup.mjs",
+    "build": "node tools/build-web.mjs",
+    "db": "node tools/dev-db.mjs",
+    "dev": "node tools/dev.mjs",
+    "test": "node tools/test-all.mjs",
+    "test:client": "node --test \"tools/*.test.mjs\"",
+    "typecheck": "npm --prefix client run typecheck",
+    "playthrough": "node tools/playthrough.mjs",
+    "rebuild": "bash tools/rebuild.sh"
+  },
+  "devDependencies": {
+    "embedded-postgres": "16.16.0-beta.19"
+  }
+}

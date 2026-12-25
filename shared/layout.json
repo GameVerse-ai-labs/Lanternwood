@@ -1,0 +1,23 @@
+{
+  "protocol": 1,
+  "seed": 7341,
+  "worldRadius": 150,
+  "lake": { "x": 46, "z": -34, "r": 24 },
+  "heart": { "x": 0, "z": 0, "clear": 17 },
+  "maxEmbers": 5,
+  "runSpeed": 7.5,
+  "shrines": [
+    { "id": 0, "kind": "ember", "name": "Fern Hollow", "x": -50, "z": 42, "clear": 11, "need": 5 },
+    { "id": 1, "kind": "song", "name": "The Singing Stones", "x": 18, "z": 78, "clear": 13, "need": 4 },
+    { "id": 2, "kind": "circle", "name": "Three Sisters", "x": -88, "z": -22, "clear": 20, "need": 3 },
+    { "id": 3, "kind": "ember", "name": "The Drowned Arch", "x": 84, "z": -56, "clear": 11, "need": 8 },
+    { "id": 4, "kind": "song", "name": "Hollow Bell", "x": -30, "z": -96, "clear": 13, "need": 5 },
+    { "id": 5, "kind": "circle", "name": "Moonwatch", "x": 96, "z": 48, "clear": 20, "need": 3 }
+  ],
+  "stoneRadius": 16,
+  "names": {
+    "first": ["Amber","Ashen","Birch","Bramble","Briar","Cedar","Clover","Copper","Dapple","Dusky","Elder","Fern","Frost","Hazel","Hollow","Indigo","Juniper","Lichen","Linden","Maple","Misty","Mossy","Nettle","Pebble","Quiet","Rowan","Russet","Sorrel","Thistle","Umber","Velvet","Willow"],
+    "last": ["Badger","Bat","Bittern","Cricket","Crow","Deer","Dormouse","Ermine","Finch","Fox","Hare","Hedgehog","Heron","Jay","Lark","Lynx","Marten","Mole","Moth","Newt","Nightjar","Otter","Owl","Pike","Robin","Shrew","Sparrow","Stoat","Toad","Vole","Wolf","Wren"]
+  },
+  "hues": ["#ffb35c", "#ff7f6b", "#f58fd0", "#a994ff", "#6fc3ff", "#6fe3b4"]
+}

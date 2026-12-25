@@ -1,0 +1,12 @@
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: app, POSTGRES_PASSWORD: local_only, POSTGRES_DB: lanternwood }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U app -d lanternwood"], interval: 2s, retries: 30 }
+  app:
+    build: { context: ., args: { GIT_SHA: "${GIT_SHA:-unversioned}", GIT_DIRTY: "${GIT_DIRTY:-0}" } }
+    environment: { DATABASE_URL: "postgres://app:local_only@db/lanternwood", LOCAL_DEV: "1" }
+    ports: ["127.0.0.1:${APP_PORT:-8000}:8000"]
+    depends_on: { db: { condition: service_healthy } }
+volumes: { db: {} }
