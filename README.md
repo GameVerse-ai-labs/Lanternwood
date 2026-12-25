@@ -13,6 +13,8 @@ npm run build
 npm run dev
 ```
 
+In Windows PowerShell, if scripts are blocked, type `npm.cmd` instead of `npm`.
+
 Open http://localhost:8000. Set `PORT` to use another port. `npm run dev` starts its own local Postgres 16 in `.data/`.
 
 With Docker instead: `npm run rebuild` (set `APP_PORT` if 8000 is taken).

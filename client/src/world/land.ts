@@ -156,7 +156,7 @@ export function buildMotes(map: THREE.Texture, count: number) {
         float y=max(land(p).r,0.)+mix(aR.z*9.,.35+aR.z*2.4,fly)+sin(t*3.+aR.x*20.)*.45;
         float blink=pow(.5+.5*sin(uTime*(.8+aR.z)+aR.y*60.),4.);
         vA=mix(.10,blink,fly)*smoothstep(32.,22.,distance(p,uEye.xz)); vC=mix(vec3(.6,.75,1.),mix(vec3(.75,1.,.32),vec3(1.,.8,.45),aR.x),fly)*mix(1.,2.2,fly);
-        vec4 q=viewMatrix*vec4(p.x,y,p.y,1.); gl_Position=projectionMatrix*q; gl_PointSize=uPx*mix(26.,62.,fly)*(.6+.6*aR.z)/max(-q.z,1.); }`,
+        vec4 q=viewMatrix*vec4(p.x,y,p.y,1.); vA*=smoothstep(1.5,5.,-q.z); gl_Position=projectionMatrix*q; gl_PointSize=uPx*mix(26.,62.,fly)*(.6+.6*aR.z)/max(-q.z,1.); }`,
     fragmentShader: `varying float vA; varying vec3 vC; void main(){float d=length(gl_PointCoord-.5)*2.;float a=smoothstep(1.,0.,d);gl_FragColor=vec4(vC*(a*a*.35+smoothstep(.3,.0,d))*vA,1.);}`,
   });
   const p = new THREE.Points(g, m); p.frustumCulled = false; p.renderOrder = 3;

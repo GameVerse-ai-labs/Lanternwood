@@ -33,4 +33,8 @@ dialog label{display:grid;grid-template-columns:8.5rem 1fr;align-items:center;ga
 .gestures{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}.gestures button{background:#132732;border:1px solid var(--line);border-radius:6px;min-height:44px}.gestures button:hover{border-color:var(--ember)}
 .keys{display:grid;grid-template-columns:8.5rem 1fr;gap:.2rem .8rem;margin:0}.keys dt{color:var(--dim)}.keys dd{margin:0}.row{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
 @media (pointer:coarse),(max-width:640px){#stick,#hop{display:block}#lantern small{display:none}#lantern{bottom:auto;top:64px}#notes{gap:6px;bottom:14px}#notes button{width:46px;height:46px}#prompt{bottom:78px}#compass{left:14px;transform:none;width:44vw}.keys{display:none}#people{display:none}}
+@media (pointer:coarse){kbd{display:none}}
+@media (pointer:coarse) and (min-height:521px),(max-width:640px) and (min-height:521px){#stick{bottom:136px}#hop{bottom:150px}}
+@media (max-height:520px){#title{width:min(34rem,calc(100vw - 2.8rem));padding:.4rem 4px;overflow-y:auto}#title h1{font-size:2.7rem}.lede{font-size:1.05rem;margin:.35rem 0 .5rem;max-width:none}.you{margin-bottom:.6rem}.name strong{font-size:1.5rem}#hues{margin-top:.1rem}.alt{margin:.1rem 0 0}#title .primary{padding:.5em 1.4em}
+#stick{bottom:14px}#hop{bottom:26px}#prompt{bottom:68px}#toast{top:62px;width:54vw;font-size:1.3rem}}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01s!important}}

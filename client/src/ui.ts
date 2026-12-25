@@ -24,10 +24,12 @@ export class Hud {
   }
   prompt(text: string) { if (text === this.lastPrompt) return; this.lastPrompt = text; const p = $('prompt'); p.hidden = !text; p.innerHTML = ''; if (text) { const k = document.createElement('kbd'); k.textContent = 'E'; p.append(k, ` ${text}`); } }
   frame(x: number, z: number, yaw: number, lit: boolean[], light: number, embers: number, hue: number) {
-    const w = $('compass').clientWidth;
-    marks.forEach((m, i) => {
-      const dx = m.x - x, dz = m.z - z; let a = Math.atan2(-dx, -dz) - yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); const c = this.cells[i], show = Math.abs(a) < 1.35; c.style.visibility = show ? '' : 'hidden';
-      if (show) { c.style.transform = `translateX(${(-a / 1.35) * w * 0.5}px)`; c.lastElementChild!.textContent = `${Math.round(Math.hypot(dx, dz))} m`; } c.classList.toggle('lit', !!lit[i]);
+    const w = $('compass').clientWidth, placed: number[] = [], far = (i: number) => Math.hypot(marks[i].x - x, marks[i].z - z) + (lit[i] ? 1000 : 0);
+    // Sleeping shrines first, nearest first; a marker that would overlap one already placed is hidden.
+    marks.map((_, i) => i).sort((a, b) => far(a) - far(b)).forEach((i) => {
+      const m = marks[i];
+      const dx = m.x - x, dz = m.z - z; let a = Math.atan2(-dx, -dz) - yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); const c = this.cells[i], px = (-a / 1.35) * w * 0.5, show = Math.abs(a) < 1.35 && placed.every((o) => Math.abs(o - px) > 38); if (show) placed.push(px); c.style.visibility = show ? '' : 'hidden';
+      if (show) { c.style.transform = `translateX(${px}px)`; c.lastElementChild!.textContent = `${Math.round(Math.hypot(dx, dz))} m`; } c.classList.toggle('lit', !!lit[i]);
     });
     $('meter').style.strokeDashoffset = String(100 - light * 100); $('lantern').style.setProperty('--lamp', HUES[hue]); [...$('embers').children].forEach((e, i) => e.classList.toggle('on', i < embers));
     const t = light > 0.6 ? 'Lantern bright' : light > 0.25 ? 'Lantern dimming' : light > 0.03 ? 'Lantern low: find an ember or a friend' : 'Lantern out: you walk slowly', el = $('lamp-text'); if (el.textContent !== t) el.textContent = t;
