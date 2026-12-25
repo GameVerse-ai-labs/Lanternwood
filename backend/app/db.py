@@ -46,6 +46,7 @@ def open_pool() -> None:
     global _pool
     _pool = ConnectionPool(
         os.environ["DATABASE_URL"], min_size=1, max_size=8, timeout=10, open=False,
+        check=ConnectionPool.check_connection,  # serverless Postgres drops idle connections when it sleeps
         kwargs={"row_factory": dict_row},
     )
     _pool.open()

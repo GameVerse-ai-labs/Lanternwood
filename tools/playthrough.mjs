@@ -3,12 +3,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const base = process.argv[2] ?? 'http://localhost:8000', L = JSON.parse(readFileSync(new URL('../shared/layout.json', import.meta.url), 'utf8'));
-const host = new URL(base).host, wait = (ms) => new Promise((r) => setTimeout(r, ms)), hyp = Math.hypot;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms)), hyp = Math.hypot;
 export class Bot {
   events = []; fixes = 0; others = new Map(); shrines = new Map(); embers = new Map(); carried = 0; light = 1; phase = 'night';
   static async join(code = '', secret = false) {
     const b = new Bot(), r = await fetch(`${base}/api/session`, { method: 'POST', headers: { Origin: base } }); assert.equal(r.status, 200); b.cookie = r.headers.get('set-cookie').split(';')[0];
-    b.ws = new WebSocket(`ws://${host}/api/play?grove=${code}&private=${secret}`, { headers: { Cookie: b.cookie, Origin: base } });
+    b.ws = new WebSocket(`${base.replace(/^http/, 'ws')}/api/play?grove=${code}&private=${secret}`, { headers: { Cookie: b.cookie, Origin: base } });
     await new Promise((ok, no) => { b.ws.onmessage = (e) => { const m = JSON.parse(e.data); b.take(m); if (m.t === 'welcome') ok(); }; b.ws.onclose = () => no(new Error('refused')); setTimeout(() => no(new Error('no welcome')), 5000); }); return b;
   }
   take(m) {

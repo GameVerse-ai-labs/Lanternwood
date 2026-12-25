@@ -1,9 +1,11 @@
 import json
+import os
 
+import psycopg
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
-from backend.app import db
+from backend.app import db, main
 from backend.app.config import WEB_DIR
 from backend.tools import feedback as feedback_tool
 from backend.tools import retention
@@ -48,6 +50,26 @@ def test_new_sessions_are_rate_limited(web):
         codes.append(web.post("/api/session", headers=ORIGIN).status_code)
     assert codes[29] == 200 and codes[30] in (200, 429)  # a minute boundary may reset the window
     assert codes[30] == 429 or len(set(codes)) == 1
+
+
+def test_visitors_behind_the_host_are_counted_separately(web, monkeypatch):
+    def buckets():
+        with db.connect() as c:
+            return {r["bucket"] for r in c.execute("SELECT bucket FROM rate_hits").fetchall()}
+    web.post("/api/session", headers=ORIGIN | {"CF-Connecting-IP": "203.0.113.9"})
+    assert buckets() == {"session:testclient"}  # ignored unless the host is known to set it
+    monkeypatch.setattr(main, "CLIENT_IP_HEADER", "cf-connecting-ip")
+    web.cookies.clear()
+    web.post("/api/session", headers=ORIGIN | {"CF-Connecting-IP": "203.0.113.9"})
+    assert "session:203.0.113.9" in buckets()
+
+
+def test_recovers_when_the_database_drops_idle_connections(player):
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+        n = c.execute("""SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+                         WHERE datname = current_database() AND pid <> pg_backend_pid()""").fetchone()[0]
+    assert n >= 1
+    assert player.get("/api/feedback/mine").status_code == 200
 
 
 def test_style_accepts_only_listed_names(player):

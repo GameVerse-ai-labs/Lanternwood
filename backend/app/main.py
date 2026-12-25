@@ -1,5 +1,7 @@
+import asyncio
+import logging
 import re
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
@@ -9,7 +11,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import accounts, db, feedback, version
-from .config import HOSTED, LOCAL_DEV, SESSION_DAYS, WEB_DIR
+from .config import CLIENT_IP_HEADER, HOSTED, LOCAL_DEV, SESSION_DAYS, WEB_DIR
 from .realtime import hub
 
 COOKIE = "__Host-lw" if HOSTED else "lw"
@@ -18,11 +20,26 @@ CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe
        "object-src 'none'; form-action 'self'")
 
 
+async def cleanup_daily():
+    from backend.tools import retention
+    while True:
+        try:
+            await run_in_threadpool(retention.run, False)
+        except Exception:
+            logging.getLogger("lanternwood").exception("daily cleanup failed")
+        await asyncio.sleep(86400)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await run_in_threadpool(db.open_pool)
     hub.start()
+    cleaner = asyncio.create_task(cleanup_daily()) if HOSTED else None
     yield
+    if cleaner:
+        cleaner.cancel()
+        with suppress(asyncio.CancelledError):
+            await cleaner
     await hub.stop()
     db.close_pool()
 
@@ -31,6 +48,11 @@ app = FastAPI(title="Lanternwood", lifespan=lifespan,
               docs_url="/api/docs" if LOCAL_DEV else None, redoc_url=None,
               openapi_url="/api/openapi.json" if LOCAL_DEV else None)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+def visitor_ip(request: Request) -> str:
+    given = request.headers.get(CLIENT_IP_HEADER) if CLIENT_IP_HEADER else None
+    return given or (request.client.host if request.client else "unknown")
 
 
 def same_origin(headers) -> bool:
@@ -94,8 +116,7 @@ async def lobby():
 def session(request: Request, response: Response):
     me = accounts.find(request.cookies.get(COOKIE))
     if not me:
-        ip = request.client.host if request.client else "unknown"
-        if not db.within_limit(f"session:{ip}", 30):
+        if not db.within_limit(f"session:{visitor_ip(request)}", 30):
             raise HTTPException(429, "Too many new visitors from here. Try again in a minute.")
         token, me = accounts.create()
         response.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True,
