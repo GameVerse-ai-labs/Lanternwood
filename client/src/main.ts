@@ -19,9 +19,9 @@ let renderer: THREE.WebGLRenderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false }); }
 catch (e) {
   // Browsers refuse graphics for a while after a reset. A click on Try again can lift that; otherwise a full restart does.
-  document.body.classList.remove('loading'); const b = $<HTMLButtonElement>('enter'), again = store.get('resets', 0) > 0; b.textContent = 'Try again'; b.disabled = false; b.onclick = () => location.reload();
+  canvas.hidden = true; document.body.classList.remove('loading'); const b = $<HTMLButtonElement>('enter'), again = store.get('resets', 0) > 0; b.textContent = 'Try again'; b.disabled = false; b.onclick = () => location.reload();
   if (settings.quality === 'ultra' || settings.quality === 'auto') store.set('quality', 'high');
-  $('lobby').textContent = `The browser is not letting this page use the graphics card.${again ? ' This can happen after a graphics reset.' : ''} If Try again does not help, close every browser window and open it again, and check that hardware acceleration is on.`; throw e;
+  $('lobby').textContent = `The browser is not letting this page use the graphics card.${again ? ' This can happen after a graphics reset.' : ''} If Try again does not help, close every browser window and open it again, and check that hardware acceleration is on.${store.get('lastReset', '') ? ` Last reset: ${store.get('lastReset', '')}.` : ''}`; throw e;
 }
 renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.75;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(58, 1, 0.1, 480), solid = new Colliders();
@@ -70,10 +70,12 @@ async function warm() {
 }
 // If the graphics card drops the page, offer to start again one level lower, back in the same grove. Reloading from a click matters: browsers block graphics for a page that reloads itself after a reset.
 let lost = false;
-canvas.addEventListener('webglcontextlost', () => {
-  if (lost) return; lost = true; renderer.setAnimationLoop(null); const lower: Record<Tier, Tier | ''> = { ultra: 'high', high: 'medium', medium: 'low', low: '' }, next = lower[tier]; link?.close(); input.enabled = false; store.set('resets', store.get('resets', 0) + 1); document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close());
+canvas.addEventListener('webglcontextlost', (ev) => {
+  if (lost) return; lost = true; renderer.setAnimationLoop(null); const lower: Record<Tier, Tier | ''> = { ultra: 'high', high: 'medium', medium: 'low', low: '' }, next = lower[tier]; link?.close(); input.enabled = false; store.set('resets', store.get('resets', 0) + 1);
+  const size = `${canvas.width} × ${canvas.height}`, note = `${tier} graphics, ${playing ? 'playing' : 'title screen'}, ${Math.round(performance.now() / 1000)} s after opening, ${fps || '?'} fps, ${size}, ${gpu}${(ev as WebGLContextEvent).statusMessage ? `, ${(ev as WebGLContextEvent).statusMessage}` : ''}`; store.set('lastReset', note.slice(0, 240));
+  document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close());
   if (next) store.set('quality', next); try { sessionStorage.setItem('lw.reset', JSON.stringify({ playing })); } catch { /* storage is off */ }
-  $('lost-text').textContent = `The graphics card stopped responding. ${next ? `The game will continue with graphics on ${next}, which is easier on it.` : 'Closing other heavy programs may help.'}`; $('hud').hidden = true; canvas.hidden = true; const d = $<HTMLDialogElement>('lost-box'); d.oncancel = (e) => e.preventDefault(); $('lost-go').onclick = () => location.reload(); d.showModal();
+  $('lost-text').textContent = `The graphics card stopped responding. ${next ? `The game will continue with graphics on ${next}, which is easier on it.` : 'Closing other heavy programs may help.'}`; $('lost-note').textContent = `Details: ${note}`; $('hud').hidden = true; canvas.hidden = true; const d = $<HTMLDialogElement>('lost-box'); d.oncancel = (e) => e.preventDefault(); $('lost-go').onclick = () => location.reload(); d.showModal();
 });
 const bestTier = (): Tier => (matchMedia('(pointer:coarse)').matches ? 'medium' : 'high'); addEventListener('resize', resize); applyTier(settings.quality in TIERS ? (settings.quality as Tier) : bestTier());
 
@@ -221,7 +223,7 @@ $<HTMLSelectElement>('quality').value = settings.quality; $('quality').onchange 
 $('invite').onclick = async () => { const u = `${location.origin}/?grove=${link!.code}`; try { if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ title: 'Lanternwood', url: u }); else { await navigator.clipboard.writeText(u); hud.toast('Invite link copied. Anyone with it can join this grove.', 3200, true); } } catch { hud.toast(u, 9000, true); } };
 const rbox = $<HTMLDialogElement>('report-box'), rbody = $<HTMLTextAreaElement>('r-body'); let build = 'unknown'; $('report').onclick = () => { box.close(); $('r-status').textContent = ''; rbox.showModal(); void showSent(); }; $('r-cancel').onclick = () => rbox.close(); rbody.oninput = () => { $('r-count').textContent = String(rbody.value.length); };
 const STATUS: Record<string, string> = { open: 'Received', in_progress: 'Being worked on', fixed: 'Fixed, coming in the next update', deployed: 'Live now', closed: 'Closed' };
-const situation = () => `${settings.quality === 'auto' ? `automatic ${tier}` : tier} graphics, ${fps || '?'} fps, ${gpu}, ${store.get('resets', 0)} graphics resets, ${playing ? `at ${Math.round(P.x)}, ${Math.round(P.z)}` : 'title screen'}`.slice(0, 300);
+const situation = () => `${settings.quality === 'auto' ? `automatic ${tier}` : tier} graphics, ${fps || '?'} fps, ${gpu}, ${store.get('resets', 0)} graphics resets${store.get('lastReset', '') ? ` (last: ${store.get('lastReset', '')})` : ''}, ${playing ? `at ${Math.round(P.x)}, ${Math.round(P.z)}` : 'title screen'}`.slice(0, 500);
 async function showSent() {
   try { const list = await api<{ id: number; body: string; status: string; note: string | null }[]>('/feedback/mine'); $('r-mine').hidden = !list.length;
     $('r-mine').querySelector('ul')!.replaceChildren(...list.map((f) => { const li = document.createElement('li'), add = (t: string, s: string) => { const e = document.createElement(t); e.textContent = s; li.append(e); }; add('b', `Number ${f.id}: ${STATUS[f.status] ?? f.status}`); add('q', f.body); if (f.note) add('em', `Answer: ${f.note}`); return li; }));
