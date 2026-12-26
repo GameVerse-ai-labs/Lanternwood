@@ -28,7 +28,7 @@ export class CinematicPass extends Pass {
     this.airMat = mat({ ...U, ...SH, uMap: { value: map } }, `${GLSL}${SHADOW_GLSL}${MAPFN}${DEPTH}
       void main(){
         float d=raw(v); vec3 end=at(v,d),ray=end-uEye; float far=length(ray); ray/=far; far=min(far,78.);
-        const int N=44; float c=dot(ray,uSunDir),g=.62,phase=(1.-g*g)/pow(1.+g*g-2.*g*c,1.5)*.25+.10;
+        const int N=32; float c=dot(ray,uSunDir),g=.62,phase=(1.-g*g)/pow(1.+g*g-2.*g*c,1.5)*.25+.10;
         vec3 sum=vec3(0); float T=1.,j=ign(gl_FragCoord.xy),prev=0.;
         for(int i=0;i<N;i++){
           float a=(float(i)+j)/float(N),s=far*a*a,step=s-prev; prev=s; vec3 p=uEye+ray*s;
@@ -69,6 +69,8 @@ export class CinematicPass extends Pass {
     this.aoMat.uniforms.uAspect.value.set(cam.projectionMatrix.elements[0] / 2, cam.projectionMatrix.elements[5] / 2);
     for (const [m, t] of [[this.airMat, this.air], [this.aoMat, this.ao], [this.mixMat, writeBuffer]] as const) { this.quad.material = m; renderer.setRenderTarget(t); this.quad.render(renderer); }
   }
+  /** Stand-ins for the full-screen steps, so their shaders can be prepared ahead of time. */
+  steps() { const g = new THREE.Group(), q = new THREE.PlaneGeometry(2, 2); for (const m of [this.airMat, this.aoMat, this.mixMat]) g.add(new THREE.Mesh(q, m)); return g; }
   /** Give back the large buffers when another quality level is chosen. */
   release() { this.setSize(1, 1); }
 }
@@ -109,8 +111,8 @@ export class SkyLight {
   off(scene: THREE.Scene) { scene.environment = null; this.rt?.dispose(); this.rt = null; }
 }
 
-/** Graphics cards that can hold Ultra; everything else starts on High and can still choose it. */
-export function strongGpu(gl: WebGLRenderingContext | WebGL2RenderingContext) {
+/** The graphics card's name, for the menu and feedback. */
+export function gpuName(gl: WebGLRenderingContext | WebGL2RenderingContext) {
   const x = gl.getExtension('WEBGL_debug_renderer_info'), name = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-  return { name: name.replace(/^ANGLE \((?:[^,]+, )?/, '').replace(/ Direct3D.*| \(0x.*|, D3D.*|\)$/g, ''), strong: /RTX\s*(4070|4080|4090|50[789]0|[6-9]0[789]0)|RX\s*(7900|907\d|908\d|909\d)|M[3-9] (Max|Ultra)/i.test(name) && !/laptop/i.test(name) };
+  return name.replace(/^ANGLE \((?:[^,]+, )?/, '').replace(/ Direct3D.*| \(0x.*|, D3D.*|\)$/g, '');
 }

@@ -15,3 +15,4 @@ test('every shrine can be reached on foot from the Heart Tree', () => {
 });
 test('colliders push a player out', () => { const c = new Colliders(); c.add(5, 5, 1); const [x, z] = c.resolve(5.5, 5, 0.4); assert.ok(Math.hypot(x - 5, z - 5) >= 1.399); });
 test('name lists and colors are complete', () => { const { first, last } = LAYOUT.names; assert.equal(new Set(first).size, 32); assert.equal(new Set(last).size, 32); assert.equal(LAYOUT.hues.length, 6); });
+test('shadow lookups use a form Windows can run', () => { const src = ['env', 'land', 'forest', 'ultra', 'shrines'].map((f) => readFileSync(new URL(`../client/src/world/${f}.ts`, import.meta.url), 'utf8')).join('\n'); assert.match(src, /texture\(uShadow,/); assert.doesNotMatch(src, /texture(Lod|LodOffset|ProjLod)\(uShadow/, 'textureLod on a shadow map fails in Windows vertex shaders'); });

@@ -35,10 +35,11 @@ vec3 fogged(vec3 c,vec3 p){float d=distance(p,uEye);float f=1.-exp(-uFogD*uFogD*
 
 /** The moon's shadow map, for shaders that light themselves. */
 export const SH = { uShadow: { value: null as THREE.Texture | null }, uShadowM: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 } };
+// Use plain texture() here: on Windows, textureLod() on a shadow map becomes an instruction that vertex shaders cannot run.
 export const SHADOW_GLSL = /* glsl */ `
 uniform sampler2DShadow uShadow; uniform mat4 uShadowM; uniform float uShadowOn;
-float sunlit(vec3 p){if(uShadowOn<.5)return 1.;vec3 s=(uShadowM*vec4(p,1.)).xyz;vec2 e=abs(s.xy-.5)*2.;float out_=smoothstep(.86,1.,max(e.x,e.y));
- if(out_>=1.||s.z>=1.)return .7;return mix(textureLod(uShadow,vec3(s.xy,s.z-.0012),0.),.7,out_);}
+float sunlit(vec3 p){float r=1.;if(uShadowOn>.5){r=.7;vec3 s=(uShadowM*vec4(p,1.)).xyz;vec2 e=abs(s.xy-.5)*2.;float edge=smoothstep(.86,1.,max(e.x,e.y));
+ if(edge<1.&&s.z<1.)r=mix(texture(uShadow,vec3(s.xy,s.z-.0012)),.7,edge);}return r;}
 `;
 
 export interface Glow { pos: THREE.Vector3; color: THREE.Color; power: number; range: number }

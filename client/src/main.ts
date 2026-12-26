@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { CinematicPass, LakeMirror, SkyLight, strongGpu } from './world/ultra.ts';
+import { CinematicPass, LakeMirror, SkyLight, gpuName } from './world/ultra.ts';
 import { Avatar } from './avatar.ts'; import { Sound } from './audio.ts'; import { Input, type Action } from './input.ts'; import { HUES, LAYOUT, SHRINES, stonePos } from './layout.ts';
 import { Link, api, type Me, type Msg, type Person, type Row, type World } from './net.ts'; import { $, Hud, store } from './ui.ts';
 import { LightPool, SH, U, glowSprite, type Glow } from './world/env.ts'; import { buildForest, buildHeart } from './world/forest.ts'; import { Colliders, WADE_Y, WATER_Y, height } from './world/ground.ts';
@@ -17,7 +17,15 @@ const settings = { volume: store.get('volume', 0.7), sens: store.get('sens', 1),
 // ---------- scene ----------
 let renderer: THREE.WebGLRenderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false }); }
-catch (e) { document.body.classList.remove('loading'); $('enter').textContent = 'This browser cannot draw the forest'; $('lobby').textContent = 'Lanternwood needs WebGL 2. Turn on hardware acceleration or try another browser.'; throw e; }
+catch (e) {
+  // Browsers refuse graphics for a while after a reset. A click on Try again can lift that; otherwise a full restart does.
+  canvas.hidden = true; document.body.classList.remove('loading'); const b = $<HTMLButtonElement>('enter'), again = store.get('resets', 0) > 0; b.textContent = 'Try again'; b.disabled = false; b.onclick = () => location.reload();
+  if (settings.quality === 'ultra' || settings.quality === 'auto') store.set('quality', 'high');
+  // The rest of the game never starts here, so give Settings just the one choice that can help.
+  const box = $<HTMLDialogElement>('menu-box'), q = $<HTMLSelectElement>('quality'); q.value = store.get('quality', 'high'); q.onchange = () => store.set('quality', q.value); box.querySelector('h2')!.textContent = 'Settings';
+  for (const el of box.querySelectorAll<HTMLElement>('form > *')) el.hidden = !(el.matches('h2, .primary') || el.contains(q)); $('open-settings').onclick = () => box.showModal(); $('private').hidden = $('reroll').hidden = true;
+  $('lobby').textContent = `The browser is not letting this page use the graphics card.${again ? ' This can happen after a graphics reset.' : ''} If Try again does not help, close every browser window and open it again, and check that hardware acceleration is on.${store.get('lastReset', '') ? ` Last reset: ${store.get('lastReset', '')}.` : ''}`; throw e;
+}
 renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.75;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(58, 1, 0.1, 480), solid = new Colliders();
 scene.fog = new THREE.FogExp2(0, 0.0125);
@@ -32,7 +40,7 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.65, 0.82);
 const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uDim: { value: 0 }, uD: U.uDawn }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse;uniform float uDim,uD;varying vec2 v;void main(){vec3 c=texture2D(tDiffuse,v).rgb;float d=length((v-.5)*vec2(1.05,1.));
    c*=1.-smoothstep(.32,.95,d)*mix(.62,.35,uD);float l=dot(c,vec3(.3,.6,.1));c=mix(vec3(l),c,mix(1.12,.65,uDim));c*=mix(1.,.72,uDim);gl_FragColor=vec4(c,1.);}` });
-const plain = new RenderPass(scene, camera), cinema = new CinematicPass(scene, camera, map), mirror = new LakeMirror(water, [grass.mesh]), skyLight = new SkyLight(renderer, dome), gpu = strongGpu(renderer.getContext());
+const plain = new RenderPass(scene, camera), cinema = new CinematicPass(scene, camera, map), mirror = new LakeMirror(water, [grass.mesh]), skyLight = new SkyLight(renderer, dome), gpu = gpuName(renderer.getContext());
 // Last touch on the finished picture: a little sharpening, and fine grain so dark gradients never show bands.
 const finish = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uTime: U.uTime, uSharp: { value: 0 } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse;uniform float uTime,uSharp;varying vec2 v;void main(){ivec2 p=ivec2(gl_FragCoord.xy),e=textureSize(tDiffuse,0)-1;vec3 c=texelFetch(tDiffuse,p,0).rgb;
@@ -52,10 +60,27 @@ function applyTier(t: Tier) {
   if (sun.shadow.mapSize.x !== q.map) { sun.shadow.mapSize.set(q.map, q.map); sun.shadow.dispose(); } const s = sun.shadow.camera; s.left = s.bottom = -q.reach; s.right = s.top = q.reach; s.updateProjectionMatrix();
   for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== aa) { rt.samples = aa; rt.dispose(); } resize(); if (!ultra) { cinema.release(); mirror.off(); skyLight.off(scene); }
 }
-/** Ultra draws finer than the screen when there is room, up to about a 4K picture. */
-const sharpness = (w: number, h: number) => (tier === 'ultra' ? Math.min(2, Math.max(devicePixelRatio, 1.5), Math.sqrt(9e6 / (w * h))) : Math.min(devicePixelRatio, TIERS[tier].px));
+/** Ultra draws finer than the screen when there is room, up to about three quarters of a 4K picture. */
+const sharpness = (w: number, h: number) => (tier === 'ultra' ? Math.min(2, Math.max(devicePixelRatio, 1.25), Math.sqrt(6.5e6 / (w * h))) : Math.min(devicePixelRatio, TIERS[tier].px));
 function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(sharpness(w, h)); renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); if (tier === 'ultra') mirror.setSize(w * renderer.getPixelRatio(), h * renderer.getPixelRatio()); camera.aspect = w / h; camera.fov = w < h ? 70 : 58; camera.updateProjectionMatrix(); motes.setScale(h * renderer.getPixelRatio() / 900 * 6); }
-const bestTier = (): Tier => (matchMedia('(pointer:coarse)').matches ? 'medium' : gpu.strong ? 'ultra' : 'high'); addEventListener('resize', resize); applyTier(settings.quality in TIERS ? (settings.quality as Tier) : bestTier());
+/** Prepare every shader in the background while the picture waits, instead of in one long stall that can make the browser drop the graphics card. */
+let warming = 0;
+async function warm() {
+  const turn = ++warming; renderer.setAnimationLoop(null); if (tier === 'ultra') skyLight.update(scene, dawn);
+  const was = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); // shaders differ between a buffer and the screen
+  const jobs = [renderer.compileAsync(scene, camera)]; if (tier === 'ultra') jobs.push(renderer.compileAsync(cinema.steps(), camera)); renderer.setRenderTarget(was);
+  await Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 25000))]); if (turn === warming && !lost) { last = performance.now(); renderer.setAnimationLoop(frame); }
+}
+// If the graphics card drops the page, offer to start again one level lower, back in the same grove. Reloading from a click matters: browsers block graphics for a page that reloads itself after a reset.
+let lost = false;
+canvas.addEventListener('webglcontextlost', (ev) => {
+  if (lost) return; lost = true; renderer.setAnimationLoop(null); const lower: Record<Tier, Tier | ''> = { ultra: 'high', high: 'medium', medium: 'low', low: '' }, next = lower[tier]; link?.close(); input.enabled = false; store.set('resets', store.get('resets', 0) + 1);
+  const size = `${canvas.width} × ${canvas.height}`, note = `${tier} graphics, ${playing ? 'playing' : 'title screen'}, ${Math.round(performance.now() / 1000)} s after opening, ${fps || '?'} fps, ${size}, ${gpu}${(ev as WebGLContextEvent).statusMessage ? `, ${(ev as WebGLContextEvent).statusMessage}` : ''}`; store.set('lastReset', note.slice(0, 240));
+  document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close());
+  if (next) store.set('quality', next); try { sessionStorage.setItem('lw.reset', JSON.stringify({ playing })); } catch { /* storage is off */ }
+  $('lost-text').textContent = `The graphics card stopped responding. ${next ? `The game will continue with graphics on ${next}, which is easier on it.` : 'Closing other heavy programs may help.'}`; $('lost-note').textContent = `Details: ${note}`; $('hud').hidden = true; canvas.hidden = true; const d = $<HTMLDialogElement>('lost-box'); d.oncancel = (e) => e.preventDefault(); $('lost-go').onclick = () => location.reload(); d.showModal();
+});
+const bestTier = (): Tier => (matchMedia('(pointer:coarse)').matches ? 'medium' : 'high'); addEventListener('resize', resize); applyTier(settings.quality in TIERS ? (settings.quality as Tier) : bestTier());
 
 // ---------- light and time of day ----------
 const C = (a: string, b: string) => { const x = new THREE.Color(a), y = new THREE.Color(b), o = new THREE.Color(); return (t: number) => o.copy(x).lerp(y, t); };
@@ -193,15 +218,15 @@ function enter(code: string, secret: boolean) {
 }
 function toTitle(text: string) { link?.close(); link = null; playing = false; input.enabled = false; input.reset(); world = null; for (const o of others.values()) free(o.a.root); others.clear(); [...embers.keys()].forEach(takeEmber); shrines.forEach((s) => s.set({ id: s.spec.id, progress: 0, lit: false, stones: [0, 0, 0] })); $('hud').hidden = true; document.body.classList.remove('playing'); const b = $<HTMLButtonElement>('enter'); b.disabled = false; b.textContent = 'Enter the forest'; b.onclick = () => enter('', false); history.replaceState(null, '', location.pathname); $('lobby').textContent = text; void api<Me>('/session', 'POST').then((m) => { me = m; showMe(); }).catch(() => {}); }
 const box = $<HTMLDialogElement>('menu-box'), openMenu = () => { input.reset(); box.showModal(); };
-let frames = 0, fps = 0; setInterval(() => { const n = frames; frames = 0; if (!document.hidden) fps = n; if (box.open) { const s = renderer.getDrawingBufferSize(new THREE.Vector2()); $('perf').textContent = `${tier[0].toUpperCase()}${tier.slice(1)} graphics: ${n} frames a second at ${s.x} × ${s.y} on ${gpu.name}`; } }, 1000); $('menu').onclick = $('open-settings').onclick = openMenu;
+let frames = 0, fps = 0; setInterval(() => { const n = frames; frames = 0; if (!document.hidden) fps = n; if (box.open) { const s = renderer.getDrawingBufferSize(new THREE.Vector2()); $('perf').textContent = `${tier[0].toUpperCase()}${tier.slice(1)} graphics: ${n} frames a second at ${s.x} × ${s.y} on ${gpu}`; } }, 1000); $('menu').onclick = $('open-settings').onclick = openMenu;
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && playing && !document.querySelector('dialog[open]')) { e.preventDefault(); openMenu(); } });
 document.querySelectorAll<HTMLElement>('[data-e]').forEach((b) => (b.onclick = () => { if (playing) emote(b.dataset.e!); box.close(); })); $('leave').onclick = () => { box.close(); if (playing) toTitle('You left the forest.'); };
 const bind = (id: string, k: 'volume' | 'sens', f?: (v: number) => void) => { const el = $<HTMLInputElement>(id); el.value = String(settings[k]); el.oninput = () => { settings[k] = +el.value; store.set(k, settings[k]); f?.(settings[k]); }; }; bind('volume', 'volume', (v) => sound.setVolume(v)); bind('sens', 'sens');
-$<HTMLSelectElement>('quality').value = settings.quality; $('quality').onchange = () => { settings.quality = $<HTMLSelectElement>('quality').value; store.set('quality', settings.quality); applyTier(settings.quality === 'auto' ? bestTier() : (settings.quality as Tier)); }; $<HTMLInputElement>('calm').checked = settings.calm; $('calm').onchange = () => { settings.calm = $<HTMLInputElement>('calm').checked; store.set('calm', settings.calm); };
+$<HTMLSelectElement>('quality').value = settings.quality; $('quality').onchange = () => { settings.quality = $<HTMLSelectElement>('quality').value; store.set('quality', settings.quality); applyTier(settings.quality === 'auto' ? bestTier() : (settings.quality as Tier)); void warm(); }; $<HTMLInputElement>('calm').checked = settings.calm; $('calm').onchange = () => { settings.calm = $<HTMLInputElement>('calm').checked; store.set('calm', settings.calm); };
 $('invite').onclick = async () => { const u = `${location.origin}/?grove=${link!.code}`; try { if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ title: 'Lanternwood', url: u }); else { await navigator.clipboard.writeText(u); hud.toast('Invite link copied. Anyone with it can join this grove.', 3200, true); } } catch { hud.toast(u, 9000, true); } };
 const rbox = $<HTMLDialogElement>('report-box'), rbody = $<HTMLTextAreaElement>('r-body'); let build = 'unknown'; $('report').onclick = () => { box.close(); $('r-status').textContent = ''; rbox.showModal(); void showSent(); }; $('r-cancel').onclick = () => rbox.close(); rbody.oninput = () => { $('r-count').textContent = String(rbody.value.length); };
 const STATUS: Record<string, string> = { open: 'Received', in_progress: 'Being worked on', fixed: 'Fixed, coming in the next update', deployed: 'Live now', closed: 'Closed' };
-const situation = () => `${settings.quality === 'auto' ? `automatic ${tier}` : tier} graphics, ${fps || '?'} fps, ${gpu.name}, ${playing ? `at ${Math.round(P.x)}, ${Math.round(P.z)}` : 'title screen'}`.slice(0, 300);
+const situation = () => `${settings.quality === 'auto' ? `automatic ${tier}` : tier} graphics, ${fps || '?'} fps, ${gpu}, ${store.get('resets', 0)} graphics resets${store.get('lastReset', '') ? ` (last: ${store.get('lastReset', '')})` : ''}, ${playing ? `at ${Math.round(P.x)}, ${Math.round(P.z)}` : 'title screen'}`.slice(0, 500);
 async function showSent() {
   try { const list = await api<{ id: number; body: string; status: string; note: string | null }[]>('/feedback/mine'); $('r-mine').hidden = !list.length;
     $('r-mine').querySelector('ul')!.replaceChildren(...list.map((f) => { const li = document.createElement('li'), add = (t: string, s: string) => { const e = document.createElement(t); e.textContent = s; li.append(e); }; add('b', `Number ${f.id}: ${STATUS[f.status] ?? f.status}`); add('q', f.body); if (f.note) add('em', `Answer: ${f.note}`); return li; }));
@@ -209,10 +234,12 @@ async function showSent() {
 }
 $('report-form').onsubmit = async (e) => { e.preventDefault(); $('r-status').textContent = 'Sending…'; try { const r = await api<{ id: number }>('/feedback', 'POST', { category: $<HTMLSelectElement>('r-cat').value, body: rbody.value, build, context: situation() }); rbody.value = ''; $('r-count').textContent = '0'; $('r-status').textContent = `Thank you. This is number ${r.id}.`; void showSent(); } catch (x) { $('r-status').textContent = (x as Error).message; } };
 async function begin() {
-  sky(0); renderer.compile(scene, camera); renderer.setAnimationLoop(frame); document.body.classList.remove('loading');
+  sky(0); await warm(); document.body.classList.remove('loading');
   void api<any>('/version').then((v) => { build = `${v.version}+${String(v.revision).slice(0, 9)}${v.dirty ? '*' : ''}`; $('build').textContent = `${v.environment.toUpperCase()} ${build}`; }).catch(() => {});
   try { me = await api<Me>('/session', 'POST'); } catch (e) { $('enter').textContent = 'Try again'; const b = $<HTMLButtonElement>('enter'); b.disabled = false; b.onclick = () => location.reload(); $('lobby').textContent = (e as Error).message; return; }
   showMe(); const b = $<HTMLButtonElement>('enter'), p = $<HTMLButtonElement>('private'); b.disabled = p.disabled = false; b.textContent = invite ? 'Join your friends' : 'Enter the forest'; b.onclick = () => enter(invite, false); p.onclick = () => enter('', true);
+  let reset: { playing: boolean } | null = null; try { reset = JSON.parse(sessionStorage.getItem('lw.reset') ?? 'null'); sessionStorage.removeItem('lw.reset'); } catch { /* storage is off */ }
+  if (reset) { if (reset.playing && invite) b.textContent = 'Return to the forest'; $('lobby').textContent = `Graphics are now on ${tier}. You can change this in Settings.`; return; }
   void api<{ players: number }>('/lobby').then((l) => { $('lobby').textContent = l.players ? `${l.players} ${l.players === 1 ? 'light is' : 'lights are'} moving in the forest now.` : 'The forest is quiet. Yours would be the first light.'; }).catch(() => {});
 }
 if (import.meta.env.VITE_DEBUG === '1') (window as any).__lw = { frame, scene, composer, bloom, grass, motes, sun, applyTier, P, cam, input, shrines, embers, others, renderer, get my() { return my; }, get link() { return link; }, get tier() { return tier; }, set dawn(v: number) { dawn = v; if (world) world.phase = v ? 'dawn' : 'night'; } };

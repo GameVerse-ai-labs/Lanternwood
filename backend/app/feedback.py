@@ -18,7 +18,7 @@ class Report(BaseModel):
     category: Category
     body: str = Field(min_length=3, max_length=1000)
     build: str = Field(max_length=80)
-    context: str | None = Field(default=None, max_length=300)
+    context: str | None = Field(default=None, max_length=500)
 
 
 class Triage(BaseModel):
