@@ -34,7 +34,7 @@ Players send feedback from **Menu → Give feedback** and see the answers there.
 
 ## Graphics
 
-**Automatic** picks Ultra on the strongest desktop cards. The menu shows the frame rate and graphics card in use.
+Choose **Ultra** in the menu on a strong desktop card; Automatic starts at High. The menu shows the frame rate and graphics card in use.
 
 ## Where things are
 
