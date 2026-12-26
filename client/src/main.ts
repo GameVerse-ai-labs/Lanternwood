@@ -21,6 +21,9 @@ catch (e) {
   // Browsers refuse graphics for a while after a reset. A click on Try again can lift that; otherwise a full restart does.
   canvas.hidden = true; document.body.classList.remove('loading'); const b = $<HTMLButtonElement>('enter'), again = store.get('resets', 0) > 0; b.textContent = 'Try again'; b.disabled = false; b.onclick = () => location.reload();
   if (settings.quality === 'ultra' || settings.quality === 'auto') store.set('quality', 'high');
+  // The rest of the game never starts here, so give Settings just the one choice that can help.
+  const box = $<HTMLDialogElement>('menu-box'), q = $<HTMLSelectElement>('quality'); q.value = store.get('quality', 'high'); q.onchange = () => store.set('quality', q.value); box.querySelector('h2')!.textContent = 'Settings';
+  for (const el of box.querySelectorAll<HTMLElement>('form > *')) el.hidden = !(el.matches('h2, .primary') || el.contains(q)); $('open-settings').onclick = () => box.showModal(); $('private').hidden = $('reroll').hidden = true;
   $('lobby').textContent = `The browser is not letting this page use the graphics card.${again ? ' This can happen after a graphics reset.' : ''} If Try again does not help, close every browser window and open it again, and check that hardware acceleration is on.${store.get('lastReset', '') ? ` Last reset: ${store.get('lastReset', '')}.` : ''}`; throw e;
 }
 renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.75;
