@@ -20,15 +20,15 @@ old closed reports are removed by `python -m backend.tools.retention` (add `--dr
 Feedback stores the player's words plus the build, graphics setting, frame rate, graphics card and position in the forest; the form says so.
 Past dawns keep the generated names of the players present.
 
-## Hosting on Render with Neon
+## Hosting on Render
 
-`render.yaml` describes the service: one Docker instance that deploys `main` after its checks pass.
+`render.yaml` describes one Docker server, which deploys `main` after its checks pass, and its Postgres database.
 
-1. In Neon, create a project in the region nearest the Render one. Copy the **direct** connection string (pooling off), since the server keeps its own small pool.
-2. In Render, choose **New > Blueprint**, pick this repository, and paste the string as `DATABASE_URL`.
-3. Check `https://YOUR-HOST/ready`, then run `npm run playthrough -- https://YOUR-HOST`. It plays a private night and records one dawn.
+1. In Render, choose **New > Blueprint** and pick this repository. The database address is filled in automatically.
+2. Check `https://YOUR-HOST/ready`, then run `npm run playthrough -- https://YOUR-HOST`. It plays a private night and records one dawn.
 
-- The health check is `/health`, not `/ready`: a regular database check would keep Neon awake and use up its free hours.
+- **The free database expires 30 days after it is created.** Render deletes it 14 days later unless it is upgraded, which keeps the data.
+- Any other Postgres works too: set `DATABASE_URL` to its direct address, without a connection pooler.
 - The free Render plan sleeps after 15 quiet minutes and takes about a minute to wake. Paid plans stay on.
 - Keep `numInstances` at 1; groves live in memory. A deploy ends current nights, and players reconnect on their own.
 - To undo a bad release, use **Rollback** in Render's deploy list.
